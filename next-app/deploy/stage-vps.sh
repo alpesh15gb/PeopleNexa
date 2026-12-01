@@ -32,7 +32,7 @@ if ! grep -q '^CUTOVER_DOCKER_SUBNET=' .env.cutover; then
 fi
 compose=(docker compose --env-file .env.cutover -f compose.cutover.yaml)
 "${compose[@]}" up -d --wait --wait-timeout 65 db
-"${compose[@]}" run --rm --no-deps -T migrate
+"${compose[@]}" run --rm --no-deps -T migrate </dev/null
 
 backup=/var/backups/peoplenexa-migration/cutover-"$release"
 mkdir -p -m 0700 "$backup"
