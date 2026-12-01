@@ -23,7 +23,13 @@ if [[ ! -f .env.cutover ]]; then
 fi
 [[ "$(sed -n 's/^CUTOVER_RELEASE=//p' .env.cutover)" == "$release" ]]
 sha256sum -c SHA256SUMS
-docker load -i images.tar.gz
+if ! docker image inspect "peoplenexa-cutover-app:$release" "peoplenexa-cutover-migrate:$release" >/dev/null 2>&1; then
+  docker load -i images.tar.gz
+fi
+if ! grep -q '^CUTOVER_DOCKER_SUBNET=' .env.cutover; then
+  subnet=$(python3 pick-network-subnet.py)
+  printf 'CUTOVER_DOCKER_SUBNET=%s\n' "$subnet" >> .env.cutover
+fi
 compose=(docker compose --env-file .env.cutover -f compose.cutover.yaml)
 "${compose[@]}" up -d --wait --wait-timeout 65 db
 "${compose[@]}" run --rm --no-deps -T migrate

@@ -17,8 +17,15 @@ WITH tables(name) AS (VALUES
   ('LeaveRequest'), ('ConfigurationRecord')
 )
 SELECT format(
-  'SELECT %L || ''='' || md5(COALESCE(string_agg(md5((to_jsonb(r) - ''updatedAt'' - ''lastLoginAt'')::text), '''' ORDER BY r.id), '''')) FROM public.%I AS r',
-  name, name
+  'SELECT %L || ''='' || md5(COALESCE(string_agg(md5((%s)::text), '''' ORDER BY r.id), '''')) FROM public.%I AS r',
+  name,
+  CASE name WHEN 'Tenant' THEN
+    $expression$(to_jsonb(r) - 'updatedAt') #- '{config,ebioserver,lastPulledAt}' #- '{config,ebioserver,lastError}'
+      #- '{config,ebioserver,lastErrorAt}' #- '{config,ebioserver,lastLogId}'$expression$
+  ELSE
+    $expression$to_jsonb(r) - 'updatedAt' - 'lastLoginAt'$expression$
+  END,
+  name
 ) FROM tables ORDER BY name
 \gexec
 ROLLBACK;

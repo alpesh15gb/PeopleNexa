@@ -1,6 +1,6 @@
 # People Nexa VPS cutover
 
-The cutover project uses a new PostgreSQL volume and listens at `127.0.0.1:3012`. The existing People Nexa project on port 3001 continues handling eBioServer, iClock, legacy cron, and wildcard tenant routes. The deployment changes one Nginx virtual host after the database import and local health checks pass.
+The cutover project uses a new PostgreSQL volume and listens at `127.0.0.1:3012`. Staging selects a private Docker subnet by comparing existing Docker networks and IPv4 host routes. The existing People Nexa project on port 3001 continues handling eBioServer, iClock, legacy cron, and wildcard tenant routes. The deployment changes one Nginx virtual host after the database import and local health checks pass.
 
 The release archive contains the app and migration images tagged with the Git revision, a `RELEASE` file, the contents of this directory, the two source exports and collector SQL under `migration/`, and `SHA256SUMS`. Keep shell files in LF format. Extract a verified bundle in a new directory under `/opt/peoplenexa-cutover/`.
 

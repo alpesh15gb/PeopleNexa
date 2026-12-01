@@ -53,3 +53,10 @@ services:
 
 volumes:
   pgdata:
+
+networks:
+  default:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${CUTOVER_DOCKER_SUBNET:?Set the People Nexa subnet through the VPS staging script}
