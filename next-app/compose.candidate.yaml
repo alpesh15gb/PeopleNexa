@@ -1,0 +1,50 @@
+name: peoplenexa-candidate
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: peoplenexa_candidate
+      POSTGRES_USER: peoplenexa_candidate
+      POSTGRES_PASSWORD: ${CANDIDATE_POSTGRES_PASSWORD:?Set a dedicated candidate password}
+    volumes:
+      - candidate_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    profiles: ["migration"]
+    build:
+      context: .
+      target: migrate
+    environment:
+      DATABASE_URL: &candidate_database "postgresql://peoplenexa_candidate:${CANDIDATE_POSTGRES_PASSWORD:?Set a dedicated candidate password}@postgres:5432/peoplenexa_candidate?schema=public"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    build:
+      context: .
+      target: app
+    environment:
+      DATABASE_URL: *candidate_database
+      PEOPLE_NEXA_ORIGIN: https://peoplenexa.in
+      SHOW_DEMO_LOGIN: "0"
+    ports:
+      - "127.0.0.1:${CANDIDATE_HTTP_PORT:-3011}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 8
+      start_period: 10s
+
+volumes:
+  candidate_pgdata:

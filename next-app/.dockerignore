@@ -1,0 +1,13 @@
+.git
+node_modules
+.next
+out
+coverage
+**/.env*
+**/*.tsbuildinfo
+**/*.log
+**/*.dump
+**/*.sql.gz
+**/*.pem
+**/*.key
+**/backups

@@ -1,0 +1,201 @@
+model ReportDefinition {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @db.Uuid
+  ownerId         String         @db.Uuid
+  title           String
+  department      String?
+  status          EmployeeStatus?
+  intervalHours   Int?
+  nextRunAt       DateTime?      @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  jobs            ExportJob[]
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner           User           @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, ownerId, createdAt])
+  @@index([nextRunAt])
+}
+
+model ExportJob {
+  id           String           @id @default(uuid()) @db.Uuid
+  tenantId     String           @db.Uuid
+  definitionId String           @db.Uuid
+  ownerId      String           @db.Uuid
+  runKey       String?
+  status       String           @default("QUEUED")
+  claimedAt    DateTime?        @db.Timestamptz(3)
+  completedAt  DateTime?        @db.Timestamptz(3)
+  csv          String?          @db.Text
+  employeeIds  String[]         @db.Uuid
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
+  definition   ReportDefinition @relation(fields: [tenantId, definitionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, definitionId, runKey])
+  @@index([status, createdAt])
+  @@index([tenantId, ownerId, createdAt])
+}
+
+model SurveyCampaign {
+  id            String                @id @default(uuid()) @db.Uuid
+  tenantId      String                @db.Uuid
+  title         String
+  draftPrompts  String[]
+  anonymous     Boolean               @default(true)
+  state         String                @default("DRAFT")
+  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
+  version       SurveyVersion?
+  participation SurveyParticipation[]
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, state, createdAt])
+}
+
+model SurveyVersion {
+  id         String           @id @default(uuid()) @db.Uuid
+  tenantId   String           @db.Uuid
+  campaignId String           @db.Uuid
+  prompts    String[]
+  anonymous  Boolean
+  publishedAt DateTime        @default(now()) @db.Timestamptz(3)
+  campaign   SurveyCampaign   @relation(fields: [tenantId, campaignId], references: [tenantId, id], onDelete: Cascade)
+  responses  SurveyResponse[]
+
+  @@unique([tenantId, campaignId])
+  @@unique([tenantId, id])
+}
+
+model SurveyParticipation {
+  tenantId     String         @db.Uuid
+  campaignId   String         @db.Uuid
+  membershipId String         @db.Uuid
+  campaign     SurveyCampaign @relation(fields: [tenantId, campaignId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([tenantId, campaignId, membershipId])
+}
+
+model SurveyResponse {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @db.Uuid
+  versionId    String        @db.Uuid
+  respondentId String?       @db.Uuid
+  scores       Int[]
+  version      SurveyVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, versionId])
+}
+
+model FeedbackSubmission {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  authorId    String?  @db.Uuid
+  subject     String
+  body        String   @db.Text
+  anonymous   Boolean  @default(false)
+  state       String   @default("DRAFT")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, authorId, createdAt])
+  @@index([tenantId, state, createdAt])
+}
+
+model DisciplineCase {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  employeeId     String   @db.Uuid
+  investigatorId String?  @db.Uuid
+  title          String
+  intake         String   @db.Text
+  findings       String?  @db.Text
+  decision       String?  @db.Text
+  appeal         String?  @db.Text
+  state          String   @default("OPEN")
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee       Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, employeeId, createdAt])
+  @@index([tenantId, investigatorId, state])
+}
+
+model IntegrationConnection {
+  id         String         @id @default(uuid()) @db.Uuid
+  tenantId   String         @db.Uuid
+  name       String
+  secretSeed String
+  active     Boolean        @default(true)
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  events     InboundEvent[]
+  tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+}
+
+model InboundEvent {
+  id           String                @id @default(uuid()) @db.Uuid
+  tenantId     String                @db.Uuid
+  connectionId String                @db.Uuid
+  externalId   String
+  eventType    String
+  payload      Json
+  fingerprint  String
+  receivedAt   DateTime              @default(now()) @db.Timestamptz(3)
+  connection   IntegrationConnection @relation(fields: [tenantId, connectionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, connectionId, externalId])
+  @@index([tenantId, connectionId, receivedAt])
+}
+
+model AppDefinition {
+  id                String             @id @default(uuid()) @db.Uuid
+  tenantId          String             @db.Uuid
+  title             String
+  draftFields       Json
+  approvalSteps     Int                @default(1)
+  publishedRevision Int                @default(0)
+  version           Int                @default(1)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  versions          AppSchemaVersion[]
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, title])
+}
+
+model AppSchemaVersion {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @db.Uuid
+  definitionId  String        @db.Uuid
+  revision      Int
+  fields        Json
+  approvalSteps Int
+  publishedAt   DateTime      @default(now()) @db.Timestamptz(3)
+  definition    AppDefinition @relation(fields: [tenantId, definitionId], references: [tenantId, id], onDelete: Cascade)
+  records       AppRecord[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, definitionId, revision])
+}
+
+model AppRecord {
+  id              String           @id @default(uuid()) @db.Uuid
+  tenantId        String           @db.Uuid
+  ownerId         String           @db.Uuid
+  schemaVersionId String           @db.Uuid
+  values          Json
+  state           String           @default("DRAFT")
+  approvedSteps   Int              @default(0)
+  version         Int              @default(1)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  schemaVersion   AppSchemaVersion @relation(fields: [tenantId, schemaVersionId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, ownerId, createdAt])
+  @@index([tenantId, state, createdAt])
+}

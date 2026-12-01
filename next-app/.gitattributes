@@ -1,0 +1,2 @@
+# Keep the migration checksums consistent with the source checkout.
+prisma/migrations/**/migration.sql -text

@@ -1,0 +1,68 @@
+.monthBar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 1rem 1.4rem;
+  padding: 1rem 1.15rem;
+}
+
+.monthHeading, .monthFilter, .stageHeader, .optionHeading {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+}
+
+.monthHeading { align-self: center; margin-inline-end: auto; }
+.monthHeading p { font-size: .83rem; margin-top: .12rem; }
+.monthIcon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: .72rem; background: var(--teal-light); color: var(--teal-dark); }
+.monthFilter { align-items: flex-end; flex-wrap: wrap; }
+.monthError { flex-basis: 100%; }
+.months summary, .editor summary { color: var(--blue-dark); cursor: pointer; font-weight: 650; }
+.months { align-self: center; }
+.months ul { display: grid; gap: .35rem; margin: .6rem 0 0; padding-inline-start: 1.1rem; }
+.stage { border-top: 3px solid var(--teal); }
+.stageHeader { justify-content: space-between; flex-wrap: wrap; margin-bottom: .6rem; }
+.stage .stageHeader h2 { margin: 0; }
+.stageHeader :global(.badge) { gap: .35rem; }
+.note { margin-top: .45rem; color: var(--muted); font-size: .84rem; }
+.stageAction { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-top: .85rem; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .8rem; margin-top: .95rem; }
+.option { display: flex; flex-direction: column; align-items: flex-start; gap: .57rem; padding: .9rem; border: 1px solid var(--line); border-radius: .65rem; }
+.optionHeading { color: var(--blue-dark); }
+.option p { flex: 1; color: var(--muted); font-size: .88rem; }
+.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .7rem; margin: .9rem 0 0; }
+.totals div { padding: .65rem .8rem; background: var(--teal-light); border-radius: .55rem; }
+.totals dt { color: var(--teal-dark); font-size: .84rem; }
+.totals dd { margin: .13rem 0 0; font-size: 1.08rem; font-weight: 700; }
+.tableFilter { padding-top: 0; }
+.table td { vertical-align: top; }
+.table .rowTitle, .table .rowScope { min-width: 7.5rem; }
+.number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.editor { margin-top: .45rem; min-width: 9rem; }
+.editor[open] { min-width: min(15rem, 70vw); }
+.editors { display: grid; gap: .2rem; }
+.editorFields { display: grid; gap: .52rem; padding-block: .65rem; }
+.check { display: flex; align-items: flex-start; gap: .45rem; font-size: .88rem; font-weight: 600; }
+.check input { flex: 0 0 auto; margin-top: .2rem; accent-color: var(--teal); }
+.confirm { margin-top: 1rem; }
+.issues { margin: .4rem 0; padding-inline-start: 1.15rem; color: var(--muted); font-size: .8rem; }
+.attendanceTools { display: grid; gap: .15rem; justify-items: start; max-width: 22rem; }
+
+@media (max-width: 640px) {
+  .table, .table tbody { display: block; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tbody { display: grid; gap: .65rem; margin-inline: .65rem; }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .6rem .4rem;
+    padding: .78rem;
+    border: 1px solid var(--line);
+    border-radius: .6rem;
+  }
+  .table tbody td { min-width: 0; padding: 0; border-bottom: 0; }
+  .table .rowTitle, .table .rowScope, .rowActions { grid-column: 1 / -1; }
+  .table .rowActions { padding-top: .5rem; border-top: 1px solid var(--line); }
+  .number { white-space: normal; overflow-wrap: anywhere; }
+  .number::before { content: attr(data-label); display: block; color: var(--muted); font-size: .75rem; }
+}

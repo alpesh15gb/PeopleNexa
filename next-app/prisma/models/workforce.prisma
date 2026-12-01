@@ -1,0 +1,273 @@
+enum LeaveState {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum RequestKind {
+  GENERAL
+  HIRING
+}
+
+enum ServiceRequestState {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+  WITHDRAWN
+}
+
+enum PeriodState {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  RETURNED
+}
+
+enum PunchKind {
+  IN
+  OUT
+}
+
+enum RosterState {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+
+model LeaveType {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  name           String
+  annualMinutes  Int
+  allowHalfDays  Boolean  @default(true)
+  active         Boolean  @default(true)
+  entitlements   LeaveEntitlement[]
+  requests       LeaveRequest[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+model WorkforceHoliday {
+  id       String   @id @default(uuid()) @db.Uuid
+  tenantId String   @db.Uuid
+  date     DateTime @db.Date
+  name     String
+
+  @@unique([tenantId, date])
+}
+
+model LeaveEntitlement {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  employeeId    String    @db.Uuid
+  typeId        String    @db.Uuid
+  year          Int
+  annualMinutes Int
+  type          LeaveType @relation(fields: [tenantId, typeId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, employeeId, typeId, year])
+}
+
+model LeaveRequest {
+  id         String         @id @default(uuid()) @db.Uuid
+  tenantId   String         @db.Uuid
+  employeeId String         @db.Uuid
+  typeId     String         @db.Uuid
+  startDate  DateTime       @db.Date
+  endDate    DateTime       @db.Date
+  state      LeaveState     @default(PENDING)
+  comment    String
+  reviewerId String?        @db.Uuid
+  decision   String?
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime       @updatedAt @db.Timestamptz(3)
+  type       LeaveType      @relation(fields: [tenantId, typeId], references: [tenantId, id], onDelete: Restrict)
+  segments   LeaveSegment[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, state, startDate])
+}
+
+model LeaveSegment {
+  id        String       @id @default(uuid()) @db.Uuid
+  tenantId  String       @db.Uuid
+  requestId String       @db.Uuid
+  date      DateTime     @db.Date
+  minutes   Int
+  state     LeaveState   @default(PENDING)
+  request   LeaveRequest @relation(fields: [tenantId, requestId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, requestId, date])
+  @@index([tenantId, date, state])
+}
+
+model LeaveLedgerEntry {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  employeeId String   @db.Uuid
+  typeId     String   @db.Uuid
+  requestId  String   @db.Uuid
+  year       Int
+  delta      Int
+  kind       String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([tenantId, requestId, year, kind])
+  @@index([tenantId, employeeId, typeId, year])
+}
+
+model RequestType {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String           @db.Uuid
+  name             String
+  kind             RequestKind
+  instructions     String
+  requiresApproval Boolean          @default(true)
+  approvalStages   Int?
+  active           Boolean          @default(true)
+  requests         ServiceRequest[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+model ServiceRequest {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenantId         String              @db.Uuid
+  employeeId       String              @db.Uuid
+  typeId           String              @db.Uuid
+  assignedToId     String?             @db.Uuid
+  subject          String
+  details          String
+  requiresApproval Boolean
+  approvalStages   Int?
+  approvedStages   Int                 @default(0)
+  firstApproverId  String?             @db.Uuid
+  state            ServiceRequestState @default(PENDING)
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @db.Timestamptz(3)
+  type             RequestType         @relation(fields: [tenantId, typeId], references: [tenantId, id], onDelete: Restrict)
+  events           RequestEvent[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, state])
+  @@index([tenantId, assignedToId, state])
+}
+
+model RequestEvent {
+  id         String              @id @default(uuid()) @db.Uuid
+  tenantId   String              @db.Uuid
+  requestId  String              @db.Uuid
+  actorId    String              @db.Uuid
+  state      ServiceRequestState
+  note       String
+  createdAt  DateTime            @default(now()) @db.Timestamptz(3)
+  request    ServiceRequest      @relation(fields: [tenantId, requestId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, requestId, createdAt])
+}
+
+model WorkProject {
+  id       String      @id @default(uuid()) @db.Uuid
+  tenantId String      @db.Uuid
+  name     String
+  active   Boolean     @default(true)
+  entries  TimeEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+model Timesheet {
+  id          String      @id @default(uuid()) @db.Uuid
+  tenantId    String      @db.Uuid
+  employeeId  String      @db.Uuid
+  weekStart   DateTime    @db.Date
+  state       PeriodState @default(DRAFT)
+  reviewNote  String?
+  reviewedBy  String?     @db.Uuid
+  submittedAt DateTime?   @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+  entries     TimeEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, employeeId, weekStart])
+  @@index([tenantId, state, weekStart])
+}
+
+model TimeEntry {
+  id          String       @id @default(uuid()) @db.Uuid
+  tenantId    String       @db.Uuid
+  timesheetId String       @db.Uuid
+  projectId   String?      @db.Uuid
+  date        DateTime     @db.Date
+  activity    String
+  minutes     Int
+  comment     String
+  timesheet   Timesheet    @relation(fields: [tenantId, timesheetId], references: [tenantId, id], onDelete: Cascade)
+  project     WorkProject? @relation(fields: [tenantId, projectId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, timesheetId, date])
+}
+
+model ClockEvent {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  employeeId String    @db.Uuid
+  kind       PunchKind
+  occurredAt DateTime @default(now()) @db.Timestamptz(3)
+  note       String
+
+  @@index([tenantId, employeeId, occurredAt])
+}
+
+model AttendanceSheet {
+  id          String      @id @default(uuid()) @db.Uuid
+  tenantId    String      @db.Uuid
+  employeeId  String      @db.Uuid
+  weekStart   DateTime    @db.Date
+  state       PeriodState @default(SUBMITTED)
+  totalMinutes Int
+  reviewNote  String?
+  reviewedBy  String?     @db.Uuid
+  submittedAt DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@unique([tenantId, employeeId, weekStart])
+  @@index([tenantId, state, weekStart])
+}
+
+model AttendanceAdjustment {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  employeeId String   @db.Uuid
+  weekStart  DateTime @db.Date
+  minutes    Int
+  reason     String
+  createdBy  String   @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([tenantId, employeeId, weekStart])
+}
+
+model RosterShift {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @db.Uuid
+  employeeId    String      @db.Uuid
+  label         String
+  location      String
+  timeZone      String      @default("UTC")
+  startAt       DateTime    @db.Timestamptz(3)
+  endAt         DateTime    @db.Timestamptz(3)
+  breakMinutes  Int
+  notes         String
+  state         RosterState @default(DRAFT)
+  publishedAt   DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([tenantId, employeeId, startAt, endAt])
+  @@index([tenantId, state, startAt])
+}

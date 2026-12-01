@@ -1,0 +1,448 @@
+enum VacancyState {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum ApplicationStage {
+  APPLIED
+  SCREENING
+  INTERVIEW
+  OFFER
+  PREBOARDING
+  HIRED
+  REJECTED
+}
+
+enum TalentEventKind {
+  PREBOARDING
+  ONBOARDING
+  OFFBOARDING
+}
+
+enum TalentTaskState {
+  INCOMPLETE
+  ON_HOLD
+  COMPLETE
+}
+
+enum TalentTrainingState {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum TalentGoalState {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETE
+}
+
+enum TalentReviewKind {
+  PERFORMANCE
+  PULSE
+}
+
+enum TalentReviewEvaluator {
+  EMPLOYEE
+  MANAGER
+}
+
+enum TalentCycleState {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+enum TalentPlanState {
+  DRAFT
+  ACTIVE
+  COMPLETE
+}
+
+model Vacancy {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @db.Uuid
+  title          String
+  description    String
+  department     String
+  location       String
+  managerId      String?      @db.Uuid
+  templateId     String?      @db.Uuid
+  positions      Int
+  applicationQuestions Json     @default("[]")
+  state          VacancyState @default(DRAFT)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  publishedAt    DateTime?    @db.Timestamptz(3)
+  template       TalentVacancyTemplate? @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
+  applications   Application[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, state, createdAt])
+}
+
+model TalentVacancyTemplate {
+  id                   String    @id @default(uuid()) @db.Uuid
+  tenantId             String    @db.Uuid
+  name                 String
+  version              Int
+  title                String
+  description          String
+  department           String
+  location             String
+  managerId            String?   @db.Uuid
+  positions            Int
+  applicationQuestions Json      @default("[]")
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  vacancies            Vacancy[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name, version])
+}
+
+model Candidate {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @db.Uuid
+  email        String
+  firstName    String
+  lastName     String
+  applications Application[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email])
+}
+
+model Application {
+  id            String          @id @default(uuid()) @db.Uuid
+  tenantId      String          @db.Uuid
+  vacancyId     String          @db.Uuid
+  candidateId   String          @db.Uuid
+  employeeId    String?         @db.Uuid
+  note          String
+  answers       Json             @default("[]")
+  stage         ApplicationStage @default(APPLIED)
+  appliedAt     DateTime        @default(now()) @db.Timestamptz(3)
+  vacancy       Vacancy         @relation(fields: [tenantId, vacancyId], references: [tenantId, id], onDelete: Restrict)
+  candidate     Candidate       @relation(fields: [tenantId, candidateId], references: [tenantId, id], onDelete: Restrict)
+  events        ApplicationStageEvent[]
+  interviews    TalentInterview[]
+  offer         TalentOffer?
+  onboarding    OnboardingCase[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, vacancyId, candidateId])
+  @@unique([tenantId, employeeId])
+  @@index([tenantId, stage, appliedAt])
+}
+
+model ApplicationStageEvent {
+  id            String            @id @default(uuid()) @db.Uuid
+  tenantId      String            @db.Uuid
+  applicationId String            @db.Uuid
+  actorId       String?           @db.Uuid
+  stage         ApplicationStage
+  note          String
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  application   Application       @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, applicationId, createdAt])
+}
+
+model TalentInterview {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  interviewerId String     @db.Uuid
+  title         String
+  scheduledAt   DateTime    @db.Timestamptz(3)
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, applicationId, scheduledAt])
+}
+
+model TalentOffer {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  startDate     DateTime    @db.Date
+  notes         String
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, applicationId])
+}
+
+model OnboardingTemplateVersion {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @db.Uuid
+  name      String
+  kind      TalentEventKind
+  version   Int
+  taskNames Json
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  cases     OnboardingCase[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name, kind, version])
+}
+
+model OnboardingCase {
+  id            String                      @id @default(uuid()) @db.Uuid
+  tenantId      String                      @db.Uuid
+  employeeId    String?                     @db.Uuid
+  applicationId String?                     @db.Uuid
+  templateId    String?                     @db.Uuid
+  title         String
+  kind          TalentEventKind
+  completedAt   DateTime?                   @db.Timestamptz(3)
+  createdAt     DateTime                    @default(now()) @db.Timestamptz(3)
+  application   Application?                @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  template      OnboardingTemplateVersion?  @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
+  tasks         OnboardingTask[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, applicationId, kind])
+  @@index([tenantId, employeeId, createdAt])
+}
+
+model OnboardingTask {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @db.Uuid
+  caseId      String          @db.Uuid
+  assigneeId  String?         @db.Uuid
+  title       String
+  state       TalentTaskState @default(INCOMPLETE)
+  note        String          @default("")
+  progressAt  DateTime        @updatedAt @db.Timestamptz(3)
+  case        OnboardingCase  @relation(fields: [tenantId, caseId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, caseId])
+  @@index([tenantId, assigneeId, state])
+}
+
+model Course {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @db.Uuid
+  title       String
+  description String
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  sessions    TrainingSession[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, title])
+}
+
+model TrainingSession {
+  id          String               @id @default(uuid()) @db.Uuid
+  tenantId    String               @db.Uuid
+  courseId    String               @db.Uuid
+  trainerId   String?              @db.Uuid
+  title       String
+  location    String
+  startsAt    DateTime             @db.Timestamptz(3)
+  endsAt      DateTime             @db.Timestamptz(3)
+  state       TalentTrainingState  @default(DRAFT)
+  course      Course               @relation(fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict)
+  assignments TrainingAssignment[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, state, startsAt])
+}
+
+model TrainingAssignment {
+  id           String          @id @default(uuid()) @db.Uuid
+  tenantId     String          @db.Uuid
+  sessionId    String          @db.Uuid
+  employeeId   String          @db.Uuid
+  confirmedAt  DateTime?       @db.Timestamptz(3)
+  completedAt  DateTime?       @db.Timestamptz(3)
+  rating       Int?
+  feedback     String          @default("")
+  session      TrainingSession @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, sessionId, employeeId])
+  @@index([tenantId, employeeId])
+}
+
+model Goal {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @db.Uuid
+  employeeId  String          @db.Uuid
+  parentId    String?         @db.Uuid
+  title       String
+  description String
+  dueDate     DateTime        @db.Date
+  weight      Int             @default(100)
+  progress    Int             @default(0)
+  isObjective Boolean        @default(false)
+  state       TalentGoalState @default(DRAFT)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  parent      Goal?           @relation("GoalHierarchy", fields: [tenantId, parentId], references: [tenantId, id], onDelete: Restrict)
+  children    Goal[]          @relation("GoalHierarchy")
+  updates     GoalUpdate[]
+  keyResults  GoalKeyResult[]
+  objectives  DevelopmentObjective[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, state])
+}
+
+model GoalKeyResult {
+  id          String                 @id @default(uuid()) @db.Uuid
+  tenantId    String                 @db.Uuid
+  goalId      String                 @db.Uuid
+  title       String
+  unit        String
+  baseline    Decimal                @db.Decimal(18, 4)
+  target      Decimal                @db.Decimal(18, 4)
+  current     Decimal                @db.Decimal(18, 4)
+  weight      Int                    @default(1)
+  version     Int                    @default(1)
+  createdAt   DateTime               @default(now()) @db.Timestamptz(3)
+  goal        Goal                   @relation(fields: [tenantId, goalId], references: [tenantId, id], onDelete: Cascade)
+  checkIns    GoalKeyResultCheckIn[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, goalId, createdAt])
+}
+
+model GoalKeyResultCheckIn {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @db.Uuid
+  keyResultId  String         @db.Uuid
+  actorId      String         @db.Uuid
+  previousValue Decimal       @db.Decimal(18, 4)
+  currentValue  Decimal       @db.Decimal(18, 4)
+  note         String
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  keyResult    GoalKeyResult  @relation(fields: [tenantId, keyResultId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, keyResultId, createdAt])
+}
+
+model GoalUpdate {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  goalId     String @db.Uuid
+  actorId    String @db.Uuid
+  action     String
+  progress   Int
+  note       String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  goal       Goal @relation(fields: [tenantId, goalId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, goalId, createdAt])
+}
+
+model TalentGoalTemplate {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  title       String
+  description String
+  weight      Int
+
+  @@unique([tenantId, title])
+}
+
+model TalentReviewTemplate {
+  id        String            @id @default(uuid()) @db.Uuid
+  tenantId  String            @db.Uuid
+  kind      TalentReviewKind
+  name      String
+  version   Int
+  questions Json
+  cycles    TalentReviewCycle[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, kind, name, version])
+}
+
+model TalentReviewCycle {
+  id          String               @id @default(uuid()) @db.Uuid
+  tenantId    String               @db.Uuid
+  kind        TalentReviewKind
+  templateId  String               @db.Uuid
+  name        String
+  dueDate     DateTime             @db.Date
+  state       TalentCycleState     @default(DRAFT)
+  template    TalentReviewTemplate @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
+  reviews     TalentReview[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, kind, state, dueDate])
+}
+
+model TalentReview {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @db.Uuid
+  cycleId     String           @db.Uuid
+  employeeId  String           @db.Uuid
+  managerId   String?          @db.Uuid
+  questions   Json
+  completedAt DateTime?        @db.Timestamptz(3)
+  cycle       TalentReviewCycle @relation(fields: [tenantId, cycleId], references: [tenantId, id], onDelete: Restrict)
+  responses   TalentReviewResponse[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, cycleId, employeeId])
+  @@index([tenantId, employeeId])
+  @@index([tenantId, managerId])
+}
+
+model TalentReviewResponse {
+  id          String                @id @default(uuid()) @db.Uuid
+  tenantId    String                @db.Uuid
+  reviewId    String                @db.Uuid
+  employeeId  String                @db.Uuid
+  evaluator   TalentReviewEvaluator
+  answers     Json
+  submittedAt DateTime?             @db.Timestamptz(3)
+  updatedAt   DateTime              @updatedAt @db.Timestamptz(3)
+  review      TalentReview          @relation(fields: [tenantId, reviewId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, reviewId, evaluator])
+  @@index([tenantId, employeeId])
+}
+
+model DevelopmentPlan {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @db.Uuid
+  employeeId  String          @db.Uuid
+  coachId     String?         @db.Uuid
+  title       String
+  focus       String
+  state       TalentPlanState @default(DRAFT)
+  dueDate     DateTime        @db.Date
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  objectives  DevelopmentObjective[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, state])
+  @@index([tenantId, coachId])
+}
+
+model DevelopmentObjective {
+  id         String          @id @default(uuid()) @db.Uuid
+  tenantId   String          @db.Uuid
+  planId     String          @db.Uuid
+  goalId     String?         @db.Uuid
+  title      String
+  completedAt DateTime?      @db.Timestamptz(3)
+  plan       DevelopmentPlan @relation(fields: [tenantId, planId], references: [tenantId, id], onDelete: Cascade)
+  goal       Goal?           @relation(fields: [tenantId, goalId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, planId])
+}
+
+model TalentAssessment {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  employeeId  String   @db.Uuid
+  performance Int
+  potential   Int
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([tenantId, employeeId])
+  @@index([tenantId, performance, potential])
+}

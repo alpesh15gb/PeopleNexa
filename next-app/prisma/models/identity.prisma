@@ -1,0 +1,61 @@
+enum OrganizationEntryKind {
+  DEPARTMENT
+  LOCATION
+  JOB_TITLE
+}
+
+model OrganizationSettings {
+  tenantId     String   @id @db.Uuid
+  legalName    String?
+  timeZone     String   @default("UTC")
+  contactEmail String?
+  version      Int      @default(1)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model OrganizationEntry {
+  id             String                @id @default(uuid()) @db.Uuid
+  tenantId       String                @db.Uuid
+  kind           OrganizationEntryKind
+  name           String
+  normalizedName String
+  version        Int                   @default(1)
+  archivedAt     DateTime?             @db.Timestamptz(3)
+  tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, kind, normalizedName])
+  @@index([tenantId, kind, archivedAt])
+}
+
+model EmployeeInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  employeeId  String    @db.Uuid
+  roleId      String    @db.Uuid
+  createdById String    @db.Uuid
+  email       String
+  tokenHash   String    @unique
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  acceptedAt  DateTime? @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  employee    Employee  @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Cascade)
+  role        Role      @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, employeeId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, roleId])
+  @@index([createdById])
+}
+
+model PasswordResetToken {
+  userId     String    @id @db.Uuid
+  tokenHash  String    @unique
+  issuedAt   DateTime  @db.Timestamptz(3)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
