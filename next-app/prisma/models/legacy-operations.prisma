@@ -1,0 +1,14 @@
+model LegacyOperation {
+  tenantId   String   @db.Uuid
+  employeeId String?  @db.Uuid
+  kind       String
+  sourceId   String
+  period     String?  @db.VarChar(7)
+  payload    Json
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee   Employee? @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([tenantId, kind, sourceId])
+  @@index([tenantId, kind, employeeId])
+  @@index([tenantId, kind, period, sourceId])
+}

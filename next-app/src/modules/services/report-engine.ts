@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { workspaceAccessWhere } from "@/lib/access";
+import { workspaceAccessWhere, workspaceMembershipSelect } from "@/lib/access";
 import { moduleEmployeeWhere } from "@/lib/module-access";
 
 const JOB_TIMEOUT = 5 * 60 * 1000;
@@ -28,7 +28,7 @@ export async function processReportExport(db: PrismaClient, id: string) {
     const job = await db.exportJob.findUniqueOrThrow({ where: { id }, include: { definition: true } });
     const membership = await db.membership.findUnique({
       where: { tenantId_userId: { tenantId: job.tenantId, userId: job.ownerId }, ...workspaceAccessWhere },
-      include: { role: { include: { grants: true } }, user: { select: { id: true, email: true, name: true } }, tenant: true },
+      select: { ...workspaceMembershipSelect, user: { select: { id: true, email: true, name: true } }, tenant: true },
     });
     if (!membership || !membership.role.grants.some((grant) => grant.resource === "reports" && grant.action === "read")) {
       await db.exportJob.updateMany({ where: guard, data: { status: "FAILED", completedAt: new Date() } });
@@ -43,7 +43,7 @@ export async function processReportExport(db: PrismaClient, id: string) {
     });
     if (records.length > ROW_LIMIT) throw new Error("Export exceeds row limit. Refine the report filters.");
     const rows = records.map(({ employeeNumber, firstName, lastName, jobTitle, department, location, status, startDate }) =>
-      [employeeNumber, `${firstName} ${lastName}`, jobTitle, department, location, status, startDate.toISOString().slice(0, 10)].map(csvCell).join(","));
+      [employeeNumber, `${firstName} ${lastName}`, jobTitle, department, location, status, startDate?.toISOString().slice(0, 10) ?? ""].map(csvCell).join(","));
     const csv = ["Employee ID,Name,Job title,Department,Location,Status,Start date", ...rows].join("\r\n");
     await db.exportJob.updateMany({
       where: guard,

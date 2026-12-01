@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 
-import { can, hasTenantGrant, workspaceAccessWhere, type WorkspaceContext } from "@/lib/access";
+import { can, hasTenantGrant, workspaceAccessWhere, workspaceMembershipSelect, type WorkspaceContext } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { moduleEmployeeWhere } from "@/lib/module-access";
@@ -121,7 +121,7 @@ export function audit(tx: TalentTransaction, workspace: WorkspaceContext, entity
 async function refreshContext(tx: TalentTransaction, context: WorkspaceContext, resource: TalentResource) {
   const member = await tx.membership.findFirst({
     where: { id: context.membership.id, tenantId: context.tenant.id, userId: context.user.id, ...workspaceAccessWhere },
-    select: { id: true, employeeId: true, role: { select: { id: true, key: true, name: true, grants: { select: { resource: true, action: true, scope: true } } } } },
+    select: workspaceMembershipSelect,
   });
   ensure(member, "Your workspace access changed. Reload and try again.");
   const refreshed = { ...context, membership: member };

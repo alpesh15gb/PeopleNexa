@@ -1,7 +1,7 @@
 import { LogOut } from "lucide-react";
 import { WorkspaceNav, WorkspaceSection, WorkspaceSectionTitle } from "@/components/workspace-nav";
 import { WorkspaceSearch } from "@/components/workspace-search";
-import { can } from "@/lib/access";
+import { can, ownProfileEmployeeId } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { logout } from "@/lib/auth-actions";
 import { initials } from "@/lib/presentation";
@@ -48,7 +48,7 @@ export default async function WorkspaceLayout({
         <div className="workspace-toolbar">
           <WorkspaceSection
             base={base}
-            ownEmployeeId={workspace.membership.employeeId}
+            ownEmployeeId={ownProfileEmployeeId(workspace)}
             canReadPeople={canReadPeople}
             destinations={destinations}
             subpages={subpages}

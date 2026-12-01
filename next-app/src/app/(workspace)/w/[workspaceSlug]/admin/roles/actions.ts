@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { hasTenantGrant, workspaceAccessWhere } from "@/lib/access";
+import { hasTenantGrant, legacyLocationManagerRoleKey, workspaceAccessWhere } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { scopeCovers } from "./role-policy";
@@ -76,6 +76,9 @@ export async function changeMemberRole(
           return { error: "This member’s role changed. Refresh the page and try again." };
         }
         if (member.roleId === roleId) return { message: "The selected role is already assigned." };
+        if (nextRole.key === legacyLocationManagerRoleKey) {
+          return { error: "This role belongs to imported location manager assignments." };
+        }
         if (!nextRole.grants.every((grant) => scopeCovers(actor.role.grants, grant))) {
           return { error: "This role has permissions outside your authority." };
         }

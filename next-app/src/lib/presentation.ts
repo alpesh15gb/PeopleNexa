@@ -8,7 +8,8 @@ export function employeeStatus(status: string) {
   return "Inactive";
 }
 
-export function employeeDate(value: Date) {
+export function employeeDate(value: Date | null) {
+  if (!value) return "Not recorded";
   return new Intl.DateTimeFormat("en-US", {
     day: "numeric",
     month: "short",

@@ -2,7 +2,8 @@ import "server-only";
 
 import { db } from "@/lib/db";
 import { payrollMonthBounds } from "./attendance";
-import { indiaMonth, needsAttendanceReview, payrollWorkspace, payPreviewToken, previewAmounts, previousIndiaMonth, profilesFor, validPayrollMonth } from "./shared";
+import { indiaMonth, needsAttendanceReview, payrollWorkspace, payPreviewToken, previewAmounts, previousIndiaMonth, profilesFor,
+  protectedLegacyPayrollMonth, validPayrollMonth } from "./shared";
 
 const PAGE_SIZE = 25;
 type PayTotals = { grossPaise: number; deductionsPaise: number; netPaise: number };
@@ -15,14 +16,16 @@ export async function getPayrollPage(slug: string, query: { month?: string; bran
   const invalidMonth = Boolean(query.month && (!validPayrollMonth(query.month) || query.month > currentMonth));
   const month = !invalidMonth && query.month ? query.month : defaultMonth;
   const monthClosed = payrollMonthBounds(month).end <= new Date();
+  const archived = await protectedLegacyPayrollMonth(db, tenantId, month);
 
-  const [months, period] = await db.$transaction([
+  const [months, currentPeriod] = await db.$transaction([
     db.payrollPeriod.findMany({ where: { tenantId }, select: { month: true }, orderBy: { month: "desc" } }),
     db.payrollPeriod.findUnique({
       where: { tenantId_month: { tenantId, month } },
       include: { rows: { where: { tenantId }, orderBy: [{ employeeName: "asc" }, { employeeNumber: "asc" }, { id: "asc" }] } },
     }),
   ]);
+  const period = archived ? null : currentPeriod;
   const rows = period?.rows ?? [];
   const includedRows = rows.filter((row) => row.included);
   const profiles = period?.lockedAt && !period.nativeGeneratedAt
@@ -61,7 +64,7 @@ export async function getPayrollPage(slug: string, query: { month?: string; bran
     : null;
 
   return {
-    month, monthClosed, defaultMonth, currentMonth, invalidMonth, months: months.map((item) => item.month), branches, departments, branch, department, attention,
+    month, monthClosed, defaultMonth, currentMonth, invalidMonth, archived, months: months.map((item) => item.month), branches, departments, branch, department, attention,
     page, pages, total,
     period: period && {
       id: period.id, version: period.version, lockedAt: period.lockedAt, nativeGeneratedAt: period.nativeGeneratedAt,

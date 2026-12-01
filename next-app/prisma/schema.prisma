@@ -10,6 +10,7 @@ enum GrantScope {
   ALL
   DIRECT_REPORTS
   SELF
+  LOCATION
 }
 
 enum EmploymentType {
@@ -42,6 +43,8 @@ model Tenant {
   integrationConnections IntegrationConnection[]
   appDefinitions AppDefinition[]
   payrollPeriods PayrollPeriod[]
+  legacyOperations LegacyOperation[]
+  legacySourceRecords LegacySourceRecord[]
 }
 
 model User {
@@ -49,6 +52,8 @@ model User {
   email        String       @unique
   name         String
   passwordHash String
+  mustChangePassword Boolean @default(false)
+  legacyLoginDisabled Boolean @default(false)
   sessions     Session[]
   memberships  Membership[]
   auditEvents  AuditEvent[]
@@ -126,16 +131,16 @@ model Employee {
   employeeNumber String
   firstName      String
   lastName       String
-  workEmail      String
+  workEmail      String?
   phone          String?
   personalEmail  String?
   department     String
   jobTitle       String
   location       String
   managerId      String?        @db.Uuid
-  employmentType EmploymentType
+  employmentType EmploymentType?
   status         EmployeeStatus @default(ACTIVE)
-  startDate      DateTime       @db.Date
+  startDate      DateTime?      @db.Date
   createdAt      DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
   version        Int            @default(1)
@@ -147,6 +152,9 @@ model Employee {
   disciplineCases DisciplineCase[]
   payProfiles PayrollPayProfile[]
   payrollRows PayrollRow[]
+  legacyAttendanceDays LegacyAttendanceDay[]
+  legacyAssignment LegacyEmployeeAssignment?
+  legacyOperations LegacyOperation[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, employeeNumber])

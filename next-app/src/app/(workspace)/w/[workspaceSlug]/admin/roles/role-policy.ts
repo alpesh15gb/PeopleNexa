@@ -22,6 +22,7 @@ export const scopeLabels: Record<GrantScope, string> = {
   ALL: "Workspace",
   DIRECT_REPORTS: "Direct reports",
   SELF: "Own record",
+  LOCATION: "Assigned location",
 };
 
 export function capabilityName(capability: RoleCapability) {

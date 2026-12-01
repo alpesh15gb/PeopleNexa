@@ -100,7 +100,7 @@ export default async function PayrollPage({ params, searchParams }: {
   const attention = text(query.attention);
   const requestedNative = query.mode === "native";
   const {
-    month, currentMonth, invalidMonth, monthClosed, months, branches, departments, branch, department, page, pages, total,
+    month, currentMonth, invalidMonth, monthClosed, archived, months, branches, departments, branch, department, page, pages, total,
     period, exceptions, missingProfiles, invalidAmounts, included, previewToken, totals, attention: focus,
   } = await getPayrollPage(slug, {
     month: text(query.month), branch: text(query.branch), department: text(query.department), page: text(query.page),
@@ -121,7 +121,8 @@ export default async function PayrollPage({ params, searchParams }: {
   };
 
   return <div className="page-stack">
-    <WorkforceHeader area="Finance" title="Payroll" description="Review one month of attendance, then generate an INR payroll register or export the approved inputs." />
+    <WorkforceHeader area="Finance" title="Payroll" description="Review one month of attendance, then generate an INR payroll register or export the approved inputs."
+      links={[{ label: "Payroll history", href: `${path}/history` }]} />
     <section className={`card ${styles.monthBar}`} aria-labelledby="payroll-month-title">
       <div className={styles.monthHeading}>
         <span className={styles.monthIcon}><CalendarDays size={21} aria-hidden="true" /></span>
@@ -144,7 +145,13 @@ export default async function PayrollPage({ params, searchParams }: {
       {invalidMonth && <p className={`form-error ${styles.monthError}`} role="alert">Choose a pay month through {monthLabel(currentMonth)}. Showing {monthLabel(month)}.</p>}
     </section>
 
-    {!period && <section className={`card form-section ${styles.stage}`}>
+    {archived && <section className={`card form-section ${styles.stage}`}>
+      <h2>Imported payroll month</h2>
+      <p>This month has a payroll run from the previous system. Its status and settlement are in Payroll history.</p>
+      <Link className="button button-secondary" href={`${path}/history`}>Open payroll history</Link>
+    </section>}
+
+    {!period && !archived && <section className={`card form-section ${styles.stage}`}>
       <h2>Prepare attendance</h2>
       <p>Bring the month’s punches and approved leave into one review for all branches and departments.</p>
       <WorkforceForm action={startPayrollPeriod.bind(null, slug, month)} submit="Start attendance review" />

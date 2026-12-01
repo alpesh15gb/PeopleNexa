@@ -5,7 +5,8 @@ import { audit, bounded, check, field, isUuid, numeric, type FormResult, type Tx
 import { payrollMonthBounds } from "./attendance";
 import { parseRupees } from "./calculation";
 import {
-  indiaMonth, needsAttendanceReview, payrollCohort, payrollCommand, payPreviewToken, previewAmounts, profilesFor, validPayrollMonth,
+  indiaMonth, needsAttendanceReview, payrollCohort, payrollCommand, payPreviewToken, previewAmounts, profilesFor,
+  protectedLegacyPayrollMonth, validPayrollMonth,
 } from "./shared";
 
 function periodKey(tenantId: string, month: string) {
@@ -14,7 +15,9 @@ function periodKey(tenantId: string, month: string) {
 }
 
 async function requirePeriod(tx: Tx, tenantId: string, month: string, version: number) {
-  const period = await tx.payrollPeriod.findUnique({ where: periodKey(tenantId, month) });
+  const key = periodKey(tenantId, month);
+  check(!await protectedLegacyPayrollMonth(tx, tenantId, month), "Payroll for this month already exists in Payroll history.");
+  const period = await tx.payrollPeriod.findUnique({ where: key });
   check(period && period.version === version, "This payroll month changed. Reload and try again.");
   return period;
 }
@@ -50,6 +53,7 @@ export async function startPayrollPeriod(slug: string, month: string, _state: Fo
     const tenantId = context.tenant.id;
     const key = periodKey(tenantId, month);
     check(month <= indiaMonth(), "Choose the current month or an earlier month.");
+    check(!await protectedLegacyPayrollMonth(tx, tenantId, month), "Payroll for this month already exists in Payroll history.");
     const existing = await tx.payrollPeriod.findUnique({ where: key, select: { id: true } });
     check(!existing, "This payroll month is already open.");
     const cohort = await payrollCohort(tx, tenantId, month, []);
@@ -93,6 +97,7 @@ export async function addFormerPayrollEmployee(slug: string, month: string, vers
     check(!period.lockedAt, "This month's attendance is locked.");
     const employeeNumber = bounded(form, "employeeNumber", "the employee number", 30);
     const employee = await tx.employee.findFirst({ where: { tenantId: period.tenantId, employeeNumber, status: "INACTIVE",
+      NOT: { legacyAssignment: { is: { loginOnly: true } } },
       startDate: { lt: payrollMonthBounds(month).nextMonth },
     }, select: { id: true } });
     check(employee, "No former employee with that number is available for this month.");

@@ -120,7 +120,7 @@ export default async function ProfilePage({
         <ul className="profile-facts">
           <li><Building2 size={16} aria-hidden="true" /> {person.department}</li>
           <li><MapPin size={16} aria-hidden="true" /> {person.location}</li>
-          <li><BriefcaseBusiness size={16} aria-hidden="true" /> {employmentTypeNames[person.employmentType]}</li>
+          <li><BriefcaseBusiness size={16} aria-hidden="true" /> {person.employmentType ? employmentTypeNames[person.employmentType] : "Not recorded"}</li>
         </ul>
         <nav className="profile-tabs" aria-label="Employee profile sections">
           {tabs.map((item) => (
@@ -143,9 +143,9 @@ export default async function ProfilePage({
             <h2 id="profile-overview">Overview</h2>
             <dl className="details-grid">
               <Detail label="Employee ID">{person.employeeNumber}</Detail>
-              <Detail label="Start date">{employeeDate.format(person.startDate)}</Detail>
+              <Detail label="Start date">{person.startDate ? employeeDate.format(person.startDate) : "Not recorded"}</Detail>
               <Detail label="Manager">{managerLink}</Detail>
-              <Detail label="Work email"><a href={`mailto:${person.workEmail}`}>{person.workEmail}</a></Detail>
+              <Detail label="Work email">{person.workEmail ? <a href={`mailto:${person.workEmail}`}>{person.workEmail}</a> : "Not recorded"}</Detail>
             </dl>
           </section>
           {activity.length > 0 && (
@@ -173,8 +173,8 @@ export default async function ProfilePage({
               <Detail label="Department">{person.department}</Detail>
               <Detail label="Location">{person.location}</Detail>
               <Detail label="Manager">{managerLink}</Detail>
-              <Detail label="Employment type">{employmentTypeNames[person.employmentType]}</Detail>
-              <Detail label="Start date">{employeeDate.format(person.startDate)}</Detail>
+              <Detail label="Employment type">{person.employmentType ? employmentTypeNames[person.employmentType] : "Not recorded"}</Detail>
+              <Detail label="Start date">{person.startDate ? employeeDate.format(person.startDate) : "Not recorded"}</Detail>
             </dl>
           </section>
           {reports.length > 0 && (
@@ -198,7 +198,7 @@ export default async function ProfilePage({
           <h2 id="contact-details">Contact details</h2>
           <dl className="details-grid">
             <Detail label="Work email">
-              <a className="cell-with-icon" href={`mailto:${person.workEmail}`}><Mail size={16} aria-hidden="true" /> {person.workEmail}</a>
+              {person.workEmail ? <a className="cell-with-icon" href={`mailto:${person.workEmail}`}><Mail size={16} aria-hidden="true" /> {person.workEmail}</a> : <span>Work email not recorded</span>}
             </Detail>
             {contact && (
               <>

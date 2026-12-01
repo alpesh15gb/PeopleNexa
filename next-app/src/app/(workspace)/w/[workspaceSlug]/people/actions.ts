@@ -3,7 +3,7 @@
 import { EmployeeStatus, EmploymentType, Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { employeeWhere, hasTenantGrant, workspaceAccessWhere } from "@/lib/access";
+import { employeeWhere, hasTenantGrant, legacyLocationManagerRoleKey, workspaceAccessWhere } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { employeeStatuses, employmentTypes, isRecordId, type EmployeeFormState } from "@/modules/people/employee";
@@ -17,7 +17,12 @@ function field(form: FormData, key: string) {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function validateEmployee(form: FormData) {
+function validateEmployee(form: FormData, existing: {
+  employeeNumber: string;
+  workEmail: string | null;
+  employmentType: EmploymentType | null;
+  startDate: Date | null;
+} | null) {
   const fieldErrors: NonNullable<EmployeeFormState["fieldErrors"]> = {};
   const requiredText = (
     key: "firstName" | "lastName" | "department" | "jobTitle" | "location",
@@ -28,8 +33,10 @@ function validateEmployee(form: FormData) {
     return value;
   };
 
-  const employeeNumber = field(form, "employeeNumber").toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9_-]{0,29}$/.test(employeeNumber)) {
+  const submittedEmployeeNumber = form.get("employeeNumber");
+  const retainsEmployeeNumber = existing !== null && submittedEmployeeNumber === existing.employeeNumber;
+  const employeeNumber = retainsEmployeeNumber ? existing.employeeNumber : field(form, "employeeNumber").toUpperCase();
+  if (!retainsEmployeeNumber && !/^[A-Z0-9][A-Z0-9_-]{0,29}$/.test(employeeNumber)) {
     fieldErrors.employeeNumber = "Use 1–30 letters, numbers, hyphens or underscores.";
   }
 
@@ -38,19 +45,22 @@ function validateEmployee(form: FormData) {
   const department = requiredText("department", 100);
   const jobTitle = requiredText("jobTitle", 100);
   const location = requiredText("location", 100);
-  const workEmail = field(form, "workEmail").toLowerCase();
-  if (!validEmail(workEmail)) fieldErrors.workEmail = "Enter a valid work email address.";
+  const workEmail = field(form, "workEmail").toLowerCase() || null;
+  if (workEmail ? !validEmail(workEmail) : existing?.workEmail !== null) fieldErrors.workEmail = "Enter a valid work email address.";
 
-  const employmentType = field(form, "employmentType") as EmploymentType;
-  if (!employmentTypes.includes(employmentType)) fieldErrors.employmentType = "Select an employment type.";
+  const employmentType = (field(form, "employmentType") || null) as EmploymentType | null;
+  if (employmentType ? !employmentTypes.includes(employmentType) : existing?.employmentType !== null) {
+    fieldErrors.employmentType = "Select an employment type.";
+  }
 
   const status = field(form, "status") as EmployeeStatus;
   if (!employeeStatuses.includes(status)) fieldErrors.status = "Select an employee status.";
 
   const rawDate = field(form, "startDate");
-  const startDate = new Date(`${rawDate}T00:00:00.000Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || !Number.isFinite(startDate.valueOf()) ||
-    startDate.toISOString().slice(0, 10) !== rawDate) {
+  const startDate = rawDate ? new Date(`${rawDate}T00:00:00.000Z`) : null;
+  if (startDate
+    ? !/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || !Number.isFinite(startDate.valueOf()) || startDate.toISOString().slice(0, 10) !== rawDate
+    : existing?.startDate !== null) {
     fieldErrors.startDate = "Enter a valid start date.";
   }
 
@@ -78,8 +88,6 @@ export async function saveEmployee(
   const session = await requireWorkspace(workspaceSlug);
   if (employeeId && !isRecordId(employeeId)) return { error: "Employee record unavailable." };
 
-  const { data, fieldErrors } = validateEmployee(form);
-  if (Object.keys(fieldErrors).length) return issue(fieldErrors).state;
   const version = Number(field(form, "version"));
   const requestedManagerId = form.has("managerId") ? field(form, "managerId") || null : undefined;
 
@@ -97,7 +105,12 @@ export async function saveEmployee(
           where: { id: employeeId, ...scope },
           select: {
             version: true,
+            employeeNumber: true,
+            workEmail: true,
+            employmentType: true,
+            startDate: true,
             managerId: true,
+            location: true,
             status: true,
             membership: { select: { id: true, userId: true, role: { select: { key: true } } } },
           },
@@ -108,12 +121,18 @@ export async function saveEmployee(
     if (existing && (version !== existing.version || !Number.isInteger(version))) {
       return { state: { error: "This record changed. Reload the page before saving." } };
     }
+    const { data, fieldErrors } = validateEmployee(form, existing);
+    if (Object.keys(fieldErrors).length) return issue(fieldErrors);
 
     const wasInactive = existing?.status === EmployeeStatus.INACTIVE;
     const isInactive = data.status === EmployeeStatus.INACTIVE;
     const changesWorkspaceAccess = Boolean(existing?.membership && wasInactive !== isInactive);
     if (changesWorkspaceAccess && !hasTenantGrant(context, "role", "manage")) {
       return issue({ status: "A workspace administrator must change the status of an employee whose access would change." });
+    }
+    const locationChanged = existing && existing.location !== data.location;
+    if (locationChanged && existing.membership?.role.key === legacyLocationManagerRoleKey) {
+      return issue({ location: "This manager’s location comes from their imported location assignment." });
     }
     const suspendingMember = !wasInactive && isInactive ? existing?.membership : null;
     if (suspendingMember?.role.key === "ADMIN") {
@@ -161,6 +180,12 @@ export async function saveEmployee(
       });
       if (!update.count) return { state: { error: "This record changed. Reload the page before saving." } };
       id = employeeId;
+      if (locationChanged) {
+        await tx.legacyEmployeeAssignment.updateMany({
+          where: { tenantId: context.tenant.id, employeeId, scopeRevokedAt: null },
+          data: { scopeRevokedAt: new Date() },
+        });
+      }
       if (!wasInactive && isInactive) {
         const now = new Date();
         await tx.employeeInvitation.updateMany({

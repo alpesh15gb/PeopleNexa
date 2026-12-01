@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Building2, CalendarDays, UserCheck, UserRoundPlus, UsersRound } from "lucide-react";
-import { can, employeeWhere, hasTenantGrant } from "@/lib/access";
+import { can, employeeWhere, hasTenantGrant, ownProfileEmployeeId } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { employeeDate, employeeStatus, initials } from "@/lib/presentation";
@@ -50,6 +50,7 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
   ];
   const startCounts = new Map<string, number>();
   for (const row of starts) {
+    if (!row.startDate) continue;
     const key = row.startDate.toISOString().slice(0, 7);
     startCounts.set(key, (startCounts.get(key) ?? 0) + 1);
   }
@@ -61,7 +62,7 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
   const quickLinks = [
     { title: "Inbox", href: `${base}/inbox` },
     ...(canRead ? [{ title: "Employee directory", href: `${base}/people` }] : []),
-    ...(canRead && workspace.membership.employeeId ? [{ title: "My profile", href: `${base}/me` }] : []),
+    ...(ownProfileEmployeeId(workspace) ? [{ title: "My profile", href: `${base}/me` }] : []),
     ...(can(workspace, "goals", "read") ? [{ title: "Goals & OKRs", href: `${base}/goals` }] : []),
     ...(hasTenantGrant(workspace, "role", "manage") ? [{ title: "Manage roles", href: `${base}/admin/roles` }] : []),
     ...(hasTenantGrant(workspace, "audit", "read") ? [{ title: "Audit log", href: `${base}/admin/audit` }] : []),

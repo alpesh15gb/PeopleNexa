@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { Prisma, type PayrollPayProfile, type PayrollRow } from "@prisma/client";
 import { refresh, revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
-import { hasTenantGrant, workspaceAccessWhere, type WorkspaceContext } from "@/lib/access";
+import { hasTenantGrant, workspaceAccessWhere, workspaceMembershipSelect, type WorkspaceContext } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { check, WorkflowError, type FormResult, type Tx } from "@/modules/workforce/common";
@@ -31,6 +31,17 @@ export async function payrollWorkspace(slug: string) {
   return context;
 }
 
+export async function protectedLegacyPayrollMonth(tx: Pick<Tx, "$queryRaw">, tenantId: string, month: string) {
+  const [result] = await tx.$queryRaw<{ protected: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM "LegacyOperation"
+      WHERE "tenantId" = ${tenantId}::uuid AND kind = 'payrollRun' AND period = ${month}
+        AND COALESCE(payload ->> 'status', '') <> 'cancelled'
+    ) AS protected
+  `;
+  return result.protected;
+}
+
 export async function payrollCommand(slug: string, callback: (tx: Tx, context: WorkspaceContext) => Promise<string>): Promise<FormResult> {
   const session = await payrollWorkspace(slug);
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -38,7 +49,7 @@ export async function payrollCommand(slug: string, callback: (tx: Tx, context: W
       const message = await db.$transaction(async (tx) => {
         const membership = await tx.membership.findFirst({
           where: { id: session.membership.id, tenantId: session.tenant.id, userId: session.user.id, ...workspaceAccessWhere },
-          select: { id: true, employeeId: true, role: { select: { id: true, key: true, name: true, grants: true } } },
+          select: workspaceMembershipSelect,
         });
         check(membership, "Your workspace access changed. Reload and try again.");
         const context = { ...session, membership } satisfies WorkspaceContext;
@@ -62,7 +73,12 @@ export async function payrollCommand(slug: string, callback: (tx: Tx, context: W
 export async function payrollCohort(tx: Tx, tenantId: string, month: string, existing: readonly string[], onlyEmployeeId?: string) {
   const { firstDay, nextMonth } = payrollMonthBounds(month);
   const employees = await tx.employee.findMany({
-    where: { tenantId, id: onlyEmployeeId, OR: [{ startDate: { lt: nextMonth } }, { id: { in: [...existing] } }] },
+    where: {
+      tenantId,
+      id: onlyEmployeeId,
+      NOT: { legacyAssignment: { is: { loginOnly: true } } },
+      OR: [{ startDate: { lt: nextMonth } }, { startDate: null }, { id: { in: [...existing] } }],
+    },
     orderBy: { id: "asc" },
     select: { id: true, employeeNumber: true, firstName: true, lastName: true, location: true, department: true, status: true, startDate: true },
   });
@@ -83,7 +99,7 @@ export async function payrollCohort(tx: Tx, tenantId: string, month: string, exi
       issues: [...source.issues],
     };
     if (employee.status === "INACTIVE") data.issues.push("Inactive employee. Review whether this month includes final pay.");
-    if (employee.startDate > firstDay) data.issues.push("Employment started during or after this month. Check scope and any pay proration.");
+    if (employee.startDate && employee.startDate > firstDay) data.issues.push("Employment started during or after this month. Check scope and any pay proration.");
     const sourceFingerprint = createHash("sha256").update(JSON.stringify([data, source.fingerprint])).digest("hex");
     return [{ ...data, sourceFingerprint }];
   });

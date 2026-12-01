@@ -1,7 +1,7 @@
 import "server-only";
 
 import { EmployeeStatus, type Prisma } from "@prisma/client";
-import { employeeWhere, hasTenantGrant, workspaceAccessWhere, type WorkspaceContext } from "@/lib/access";
+import { employeeWhere, hasTenantGrant, workspaceAccessWhere, workspaceMembershipSelect, type WorkspaceContext } from "@/lib/access";
 import { isRecordId } from "./employee";
 
 export function canEditReporting(context: WorkspaceContext) {
@@ -16,11 +16,7 @@ export async function currentPeopleContext(tx: Prisma.TransactionClient, context
       userId: context.user.id,
       ...workspaceAccessWhere,
     },
-    select: {
-      id: true,
-      employeeId: true,
-      role: { select: { id: true, key: true, name: true, grants: true } },
-    },
+    select: workspaceMembershipSelect,
   });
   return membership ? { ...context, membership } : null;
 }

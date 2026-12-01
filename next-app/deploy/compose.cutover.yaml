@@ -1,0 +1,55 @@
+name: peoplenexa-cutover
+
+services:
+  db:
+    image: postgres:17-alpine
+    pull_policy: never
+    environment:
+      POSTGRES_DB: peoplenexa_cutover
+      POSTGRES_USER: peoplenexa_cutover
+      POSTGRES_PASSWORD: ${CUTOVER_POSTGRES_PASSWORD:?Set the cutover database password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    mem_limit: 1g
+
+  migrate:
+    profiles: ["migration"]
+    image: peoplenexa-cutover-migrate:${CUTOVER_RELEASE:?Set the release image tag}
+    pull_policy: never
+    environment:
+      LEGACY_TARGET_DATABASE_URL: &database_url "postgresql://peoplenexa_cutover:${CUTOVER_POSTGRES_PASSWORD}@db:5432/peoplenexa_cutover?schema=public"
+      DATABASE_URL: *database_url
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 768m
+
+  app:
+    image: peoplenexa-cutover-app:${CUTOVER_RELEASE:?Set the release image tag}
+    pull_policy: never
+    environment:
+      DATABASE_URL: *database_url
+      PEOPLE_NEXA_ORIGIN: https://peoplenexa.in
+      SHOW_DEMO_LOGIN: "0"
+      IDENTITY_MAIL_WEBHOOK_URL: ${IDENTITY_MAIL_WEBHOOK_URL:-}
+      IDENTITY_MAIL_WEBHOOK_TOKEN: ${IDENTITY_MAIL_WEBHOOK_TOKEN:-}
+    ports:
+      - "127.0.0.1:3012:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    mem_limit: 1g
+    restart: unless-stopped
+
+volumes:
+  pgdata:

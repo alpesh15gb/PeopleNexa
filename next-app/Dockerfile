@@ -16,6 +16,9 @@ RUN npm run build
 FROM dependencies AS migrate
 COPY prisma.config.ts ./
 COPY prisma ./prisma
+COPY migration ./migration
+COPY src/modules/legacy-attendance/normalization.ts ./src/modules/legacy-attendance/normalization.ts
+RUN npm run db:generate
 USER node
 CMD ["npm", "run", "db:migrate"]
 

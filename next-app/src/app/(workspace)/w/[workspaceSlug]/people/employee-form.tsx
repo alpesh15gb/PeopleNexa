@@ -28,6 +28,8 @@ export function EmployeeForm({ action, initialValues, managerOptions, referenceO
   const [values, setValues] = useState(initialValues);
   const form = useRef<HTMLFormElement>(null);
   const listGroup = useId();
+  const allowsUnrecorded = (key: "workEmail" | "employmentType" | "startDate") =>
+    initialValues.version !== "" && initialValues[key] === "";
 
   useEffect(() => {
     if (state.error) {
@@ -115,7 +117,7 @@ export function EmployeeForm({ action, initialValues, managerOptions, referenceO
           {textInput("firstName", "First name", { max: 80 })}
           {textInput("lastName", "Last name", { max: 80 })}
           {textInput("employeeNumber", "Employee ID", { max: 30 })}
-          {textInput("workEmail", "Work email", { type: "email", max: 254 })}
+          {textInput("workEmail", "Work email", { type: "email", max: 254, optional: allowsUnrecorded("workEmail") })}
         </div>
       </section>
 
@@ -126,9 +128,12 @@ export function EmployeeForm({ action, initialValues, managerOptions, referenceO
           {textInput("department", "Department", { max: 100, suggestions: referenceOptions.department })}
           {textInput("location", "Location", { max: 100, suggestions: referenceOptions.location })}
           {managerOptions && filterField("managerId", "Manager", [{ id: "", name: "No manager assigned" }, ...managerOptions])}
-          {filterField("employmentType", "Employment type", employmentTypes.map((id) => ({ id, name: employmentTypeNames[id] })))}
+          {filterField("employmentType", "Employment type", [
+            ...(allowsUnrecorded("employmentType") ? [{ id: "", name: "Not recorded" }] : []),
+            ...employmentTypes.map((id) => ({ id, name: employmentTypeNames[id] })),
+          ])}
           {filterField("status", "Status", employeeStatuses.map((id) => ({ id, name: statusNames[id] })), statusHint)}
-          {textInput("startDate", "Start date", { type: "date" })}
+          {textInput("startDate", "Start date", { type: "date", optional: allowsUnrecorded("startDate") })}
         </div>
       </section>
 

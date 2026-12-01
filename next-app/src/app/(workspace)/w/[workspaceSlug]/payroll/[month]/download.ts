@@ -3,7 +3,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { workspaceAccessWhere } from "@/lib/access";
 import { serializable } from "@/modules/identity/security";
-import { payrollWorkspace, validPayrollMonth } from "@/modules/payroll/shared";
+import { payrollWorkspace, protectedLegacyPayrollMonth, validPayrollMonth } from "@/modules/payroll/shared";
 import { audit } from "@/modules/services/shared";
 import { attendanceCsv, registerCsv } from "./csv";
 
@@ -28,7 +28,7 @@ export async function downloadPayroll(request: Request, { params }: PayrollDownl
       },
       select: { id: true },
     });
-    if (!authorized) return null;
+    if (!authorized || await protectedLegacyPayrollMonth(tx, tenant.id, month)) return null;
 
     const period = await tx.payrollPeriod.findFirst({
       where: { tenantId: tenant.id, month, lockedAt: { not: null }, ...(kind === "register" && { nativeGeneratedAt: { not: null } }) },

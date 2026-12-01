@@ -11,12 +11,13 @@ import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ passwordChanged?: string | string[] }> }) {
   const user = await getCurrentUser();
   if (user) {
     const slug = await getDefaultWorkspaceSlug(user.id);
     if (slug) redirect(`/w/${encodeURIComponent(slug)}/home`);
   }
+  const { passwordChanged } = await searchParams;
 
   return (
     <main className={styles.screen}>
@@ -28,6 +29,7 @@ export default async function LoginPage() {
           <h1 id="sign-in-title">Sign in</h1>
           <p className={styles.lead}>Use your work email to access your workspace.</p>
         </div>
+        {passwordChanged === "1" && <p className="form-success" role="status">Your password was updated. Sign in with your new password.</p>}
         <LoginForm />
         <p className={styles.heading}><Link href="/forgot-password">Forgot password?</Link></p>
         {process.env.SHOW_DEMO_LOGIN === "1" && (

@@ -2,8 +2,8 @@
 
 import { redirect } from "next/navigation";
 
-import { createSession, endSession, getDefaultWorkspaceSlug } from "@/lib/auth";
-import { authenticatePassword, clearPasswordAttempts } from "@/modules/identity/security";
+import { createSession, endSession } from "@/lib/auth";
+import { authenticatePassword, clearPasswordAttempts, encodePassword, isLegacyPasswordHash, isPrismaError } from "@/modules/identity/security";
 
 export type LoginState = { error?: string; email?: string };
 
@@ -20,12 +20,17 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
   const result = await authenticatePassword(email, password);
   if ("error" in result) return { error: result.error, email };
   const { user } = result;
-  const slug = await getDefaultWorkspaceSlug(user.id);
-  if (!slug) return { error: "Your account has no workspace access. Contact your administrator.", email };
+  const upgradedHash = !user.mustChangePassword && isLegacyPasswordHash(user.passwordHash)
+    ? await encodePassword(password) : undefined;
+  const session = await createSession(user, formData.get("remember") === "on", upgradedHash).catch((error: unknown) => {
+    if (isPrismaError(error, "P2034")) return { error: "Sign in again to continue." } as const;
+    throw error;
+  });
+  if ("error" in session) return { error: session.error, email };
 
   await clearPasswordAttempts(email);
-  await createSession(user.id, formData.get("remember") === "on");
-  redirect(`/w/${encodeURIComponent(slug)}/home`);
+  if (session.requiresChange) redirect("/change-password");
+  redirect(`/w/${encodeURIComponent(session.slug)}/home`);
 }
 
 export async function logout() {

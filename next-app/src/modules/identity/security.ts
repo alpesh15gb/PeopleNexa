@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { Prisma } from "@prisma/client";
+import { compare } from "bcryptjs";
 
 import { workspaceAccessWhere, type WorkspaceContext } from "@/lib/access";
 import { db } from "@/lib/db";
@@ -11,6 +12,8 @@ const deriveKey = promisify(scrypt);
 const dummySalt = "93e9491ce6a7eecd50f8db3911529536";
 const attemptLimit = 8;
 const attemptWindow = 15 * 60_000;
+
+export type PasswordAccount = { id: string; passwordHash: string; mustChangePassword: boolean };
 
 export function issueToken() {
   const token = randomBytes(32).toString("hex");
@@ -29,6 +32,18 @@ export async function encodePassword(password: string) {
   const salt = randomBytes(16).toString("hex");
   const hash = (await deriveKey(password, salt, 64)) as Buffer;
   return `scrypt$${salt}$${hash.toString("hex")}`;
+}
+
+export function isLegacyPasswordHash(hash: string) {
+  return hash.length === 60 && /^\$2[aby]\$(?:0[4-9]|1[0-2])\$[./A-Za-z0-9]{53}$/.test(hash);
+}
+
+export async function verifyPasswordHash(password: string, passwordHash?: string) {
+  if (passwordHash && isLegacyPasswordHash(passwordHash)) return compare(password, passwordHash);
+
+  const match = passwordHash?.match(/^scrypt\$([a-f0-9]{32})\$([a-f0-9]{128})$/);
+  const actual = (await deriveKey(password, match?.[1] ?? dummySalt, 64)) as Buffer;
+  return !!match && timingSafeEqual(actual, Buffer.from(match[2], "hex"));
 }
 
 async function reservePasswordAttempt(key: string) {
@@ -63,14 +78,10 @@ export async function authenticatePassword(email: string, password: string) {
   }
   const user = await db.user.findUnique({
     where: { email },
-    select: { id: true, passwordHash: true },
+    select: { id: true, passwordHash: true, mustChangePassword: true, legacyLoginDisabled: true },
   });
-  const [algorithm, salt, hash] = user?.passwordHash.split("$") ?? [];
-  const validHash = algorithm === "scrypt"
-    && !!salt && /^[a-f0-9]{32}$/.test(salt)
-    && !!hash && /^[a-f0-9]{128}$/.test(hash);
-  const actual = (await deriveKey(password, validHash ? salt : dummySalt, 64)) as Buffer;
-  if (!user || !validHash || !timingSafeEqual(actual, Buffer.from(hash, "hex"))) {
+  const valid = await verifyPasswordHash(password, user?.legacyLoginDisabled ? undefined : user?.passwordHash);
+  if (!user || !valid) {
     return { error: "Email or password is incorrect." } as const;
   }
   return { user } as const;

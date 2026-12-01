@@ -2,7 +2,7 @@ import "server-only";
 
 import { db } from "@/lib/db";
 import { deliverIdentityNotice, identityDeliveryMode, identityLink } from "./delivery";
-import { digest, encodePassword, issueToken, serializable, tokenDigest } from "./security";
+import { digest, encodePassword, issueToken, serializable, tokenDigest, verifyPasswordHash } from "./security";
 
 const resetLifetime = 45 * 60_000;
 const quietPeriod = 60_000;
@@ -28,7 +28,7 @@ export async function requestPasswordReset(email: string) {
   if (identityDeliveryMode() === "unavailable" || !await reserveResetRequest(email)) return;
 
   const user = await db.user.findUnique({
-    where: { email, memberships: { some: {} } },
+    where: { email, legacyLoginDisabled: false, memberships: { some: {} } },
     select: { id: true },
   });
   if (!user) return;
@@ -64,7 +64,7 @@ export async function resetIsAvailable(token: unknown) {
   const tokenHash = tokenDigest(token);
   if (!tokenHash) return false;
   const reset = await db.passwordResetToken.findFirst({
-    where: { tokenHash, expiresAt: { gt: new Date() }, consumedAt: null },
+    where: { tokenHash, expiresAt: { gt: new Date() }, consumedAt: null, user: { legacyLoginDisabled: false } },
     select: { userId: true },
   });
   return Boolean(reset);
@@ -78,10 +78,16 @@ export async function replacePassword(token: unknown, password: string) {
   return serializable(async (tx) => {
     const now = new Date();
     const reset = await tx.passwordResetToken.findFirst({
-      where: { tokenHash, expiresAt: { gt: now }, consumedAt: null },
-      select: { userId: true, user: { select: { email: true, memberships: { select: { tenantId: true } } } } },
+      where: { tokenHash, expiresAt: { gt: now }, consumedAt: null, user: { legacyLoginDisabled: false } },
+      select: {
+        userId: true,
+        user: { select: { email: true, passwordHash: true, mustChangePassword: true, memberships: { select: { tenantId: true } } } },
+      },
     });
     if (!reset) return false;
+    if (reset.user.mustChangePassword && await verifyPasswordHash(password, reset.user.passwordHash)) {
+      return "choose-different-password" as const;
+    }
 
     const claim = await tx.passwordResetToken.updateMany({
       where: { userId: reset.userId, tokenHash, expiresAt: { gt: now }, consumedAt: null },
@@ -89,7 +95,7 @@ export async function replacePassword(token: unknown, password: string) {
     });
     if (claim.count !== 1) return false;
 
-    await tx.user.update({ where: { id: reset.userId }, data: { passwordHash } });
+    await tx.user.update({ where: { id: reset.userId }, data: { passwordHash, mustChangePassword: false } });
     await tx.session.deleteMany({ where: { userId: reset.userId } });
     await tx.loginThrottle.deleteMany({ where: { key: digest(reset.user.email) } });
     if (reset.user.memberships.length) {

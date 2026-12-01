@@ -1,0 +1,61 @@
+model LegacyEmployeeAssignment {
+  tenantId                  String   @db.Uuid
+  employeeId                String   @db.Uuid
+  branchSourceId            String?
+  assignedLocationSourceId  String?
+  effectiveLocationSourceId String?
+  loginOnly                 Boolean
+  scopeRevokedAt            DateTime? @db.Timestamptz(3)
+  employee                  Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([tenantId, employeeId])
+  @@index([tenantId, effectiveLocationSourceId, loginOnly], map: "LegacyEmployeeAssignment_location_idx")
+}
+
+model LegacyAttendanceDay {
+  id              String    @id @db.Uuid
+  tenantId        String    @db.Uuid
+  employeeId      String    @db.Uuid
+  sourceId        String
+  date            DateTime  @db.Date
+  clockIn         DateTime? @db.Timestamptz(3)
+  clockOut        DateTime? @db.Timestamptz(3)
+  workedMinutes   Int?
+  lateMinutes     Int?
+  overtimeMinutes Int?
+  status          String
+  finalized       Boolean
+  reviewStatus    String?
+  source          String?
+  sourceUpdatedAt DateTime? @db.Timestamptz(3)
+  withdrawnAt     DateTime? @db.Timestamptz(3)
+  importedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  employee        Employee  @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, sourceId])
+  @@index([tenantId, date, id])
+  @@index([tenantId, employeeId, date, id])
+}
+
+model LegacyAttendanceFeed {
+  id             String   @id
+  capturedAt     DateTime @db.Timestamptz(3)
+  windowStart    DateTime @db.Date
+  windowEnd      DateTime @db.Date
+  records        Int
+  unmapped       Int
+  reconciledAt   DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model LegacySourceRecord {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  kind      String
+  sourceId  String
+  targetId  String? @db.Uuid
+  data      Json
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, kind, sourceId])
+  @@index([tenantId, kind, targetId])
+}

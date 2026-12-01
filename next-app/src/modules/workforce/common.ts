@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { refresh, revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
-import { can, hasTenantGrant, workspaceAccessWhere, type WorkspaceContext } from "@/lib/access";
+import { assignedLocationScope, can, hasTenantGrant, workspaceAccessWhere, workspaceMembershipSelect, type WorkspaceContext } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { moduleEmployeeWhere } from "@/lib/module-access";
@@ -13,8 +13,11 @@ export { dayMs, isoDate, parseDay, plusDays, weekStart } from "./calendar";
 export type WorkforceModule = "leave" | "requests" | "time" | "attendance" | "roster";
 export type FormResult = { error?: string; message?: string };
 export type Tx = Prisma.TransactionClient;
-export type StaffMember = { id: string; firstName: string; lastName: string; managerId: string | null };
-export const staffSelect = { id: true, firstName: true, lastName: true, managerId: true } as const;
+export const staffSelect = {
+  id: true, firstName: true, lastName: true, managerId: true, status: true,
+  legacyAssignment: { select: { effectiveLocationSourceId: true, branchSourceId: true, loginOnly: true, scopeRevokedAt: true } },
+} satisfies Prisma.EmployeeSelect;
+export type StaffMember = Prisma.EmployeeGetPayload<{ select: typeof staffSelect }>;
 
 export class WorkflowError extends Error {}
 
@@ -83,7 +86,8 @@ export function canManage(context: WorkspaceContext, module: WorkforceModule) {
 }
 
 export function canSubmit(context: WorkspaceContext, module: WorkforceModule) {
-  return Boolean(context.membership.employeeId && (canReadSelf(context, module) || canManage(context, module)));
+  return Boolean(context.membership.employeeId && !context.membership.employee?.legacyAssignment?.loginOnly
+    && (canReadSelf(context, module) || canManage(context, module)));
 }
 
 function canReadSelf(context: WorkspaceContext, module: WorkforceModule) {
@@ -94,9 +98,15 @@ function canReadSelf(context: WorkspaceContext, module: WorkforceModule) {
 
 export function canReview(context: WorkspaceContext, module: WorkforceModule, person: StaffMember | undefined) {
   if (!person || person.id === context.membership.employeeId) return false;
-  return canManage(context, module) || hasTenantGrant(context, module, "approve") ||
-    (!!context.membership.employeeId && person.managerId === context.membership.employeeId &&
-      context.membership.role.grants.some((grant) => grant.resource === module && grant.action === "approve" && grant.scope === "DIRECT_REPORTS"));
+  if (canManage(context, module) || hasTenantGrant(context, module, "approve")) return true;
+  if (context.membership.employeeId && person.managerId === context.membership.employeeId &&
+    context.membership.role.grants.some((grant) => grant.resource === module && grant.action === "approve" && grant.scope === "DIRECT_REPORTS")) {
+    return true;
+  }
+  const location = assignedLocationScope(context, module, "approve");
+  return module === "attendance" && Boolean(location && person.status === "ACTIVE" &&
+    person.legacyAssignment?.branchSourceId && !person.legacyAssignment.loginOnly && !person.legacyAssignment.scopeRevokedAt &&
+    person.legacyAssignment.effectiveLocationSourceId === location);
 }
 
 export async function getModule(slug: string, module: WorkforceModule) {
@@ -139,7 +149,7 @@ export async function runCommand(
       const message = await db.$transaction(async (tx) => {
         const membership = await tx.membership.findFirst({
           where: { id: session.membership.id, tenantId: session.tenant.id, userId: session.user.id, ...workspaceAccessWhere },
-          select: { id: true, employeeId: true, role: { select: { id: true, key: true, name: true, grants: true } } },
+          select: workspaceMembershipSelect,
         });
         check(membership, "Your workspace access changed. Reload and try again.");
         const context = { ...session, membership } satisfies WorkspaceContext;

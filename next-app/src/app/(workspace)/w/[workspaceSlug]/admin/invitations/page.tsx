@@ -33,7 +33,7 @@ export default async function InvitationsPage({ params, searchParams }: {
   const employeeId = typeof employee === "string" && uuidPattern.test(employee) ? employee : null;
   const tenantId = context.tenant.id;
   const canAssignRole = hasTenantGrant(context, "role", "manage");
-  const eligible = { tenantId, membership: null, status: { not: "INACTIVE" as const } };
+  const eligible = { tenantId, membership: null, workEmail: { not: null }, status: { not: "INACTIVE" as const } };
   const employeeSelect = { id: true, firstName: true, lastName: true, workEmail: true } as const;
   const [candidateRoles, employees, invitations, selectedEmployee] = await Promise.all([
     db.role.findMany({

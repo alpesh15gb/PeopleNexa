@@ -6,7 +6,7 @@ import { isoDate, parseDay, plusDays, weekStart } from "../workforce/calendar";
 const minuteMs = 60_000;
 const indiaOffsetMs = 330 * minuteMs;
 
-type SourceEmployee = { id: string; startDate: Date };
+type SourceEmployee = { id: string; startDate: Date | null };
 type Punch = Pick<ClockEvent, "id" | "employeeId" | "kind" | "occurredAt">;
 type BoundaryPunch = Punch & { boundary: "before" | "after" };
 
@@ -139,7 +139,8 @@ export async function payrollAttendance(
   const result = new Map<string, PayrollAttendance>();
 
   for (const employee of employees) {
-    const from = new Date(Math.max(start.getTime(), employee.startDate.getTime() - indiaOffsetMs));
+    const joined = employee.startDate;
+    const from = joined ? new Date(Math.max(start.getTime(), joined.getTime() - indiaOffsetMs)) : start;
     const employeePunches = punchesByEmployee.get(employee.id) ?? [];
     const employeeAdjustments = adjustmentsByEmployee.get(employee.id) ?? [];
     const employeeLeave = leaveByEmployee.get(employee.id) ?? [];
@@ -176,9 +177,10 @@ export async function payrollAttendance(
     const workedMinutes = Math.max(0, Math.floor(observedMs / minuteMs) + approvedCorrections);
     if (!workedMinutes) issues.add("Confirm zero worked minutes or enter the reviewed time.");
     if (employeeLeave.some((row) => row.state === "PENDING")) issues.add("Leave in this period is still pending approval.");
-    if (employeeLeave.some((row) => row.date < employee.startDate)) issues.add("Leave exists before the employee’s start date.");
+    if (!joined) issues.add("Start date is missing. Confirm the employee’s payable period.");
+    if (joined && employeeLeave.some((row) => row.date < joined)) issues.add("Leave exists before the employee’s start date.");
     const approvedLeaveMinutes = employeeLeave.reduce((total, row) =>
-      row.state === "APPROVED" && row.date >= employee.startDate ? total + row.minutes : total, 0);
+      row.state === "APPROVED" && (!joined || row.date >= joined) ? total + row.minutes : total, 0);
     const fingerprint = createHash("sha256").update(JSON.stringify([
       month, employee.id, employee.startDate, employeePunches, usedBoundaries, relevantSheets, employeeAdjustments, employeeLeave,
     ])).digest("hex");

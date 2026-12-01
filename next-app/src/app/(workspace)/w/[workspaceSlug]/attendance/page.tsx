@@ -25,7 +25,8 @@ export default async function AttendancePage({ params }: { params: Promise<{ wor
   const inProgress = events[0]?.kind === "IN";
   const latestClosedWeek = plusDays(weekStart(new Date()), -7);
   return <div className="page-stack">
-    <WorkforceHeader area="Workforce" title="Attendance" description="Clock working time and submit a weekly attendance snapshot for review." />
+    <WorkforceHeader area="Workforce" title="Attendance" description="Clock working time and submit a weekly attendance snapshot for review."
+      links={[{ label: "Historical attendance", href: `/w/${context.tenant.slug}/attendance/history` }]} />
     {canClock && <>
       <Panel title={inProgress ? "Clocked in" : "Clocked out"}>
         {events[0] && <p className="muted">Last punch {displayInstant(events[0].occurredAt)} UTC</p>}

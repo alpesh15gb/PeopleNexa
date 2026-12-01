@@ -1,6 +1,6 @@
 import "server-only";
 
-import { scopeCovers, workspaceAccessWhere, type ScopedGrant, type WorkspaceContext } from "@/lib/access";
+import { legacyLocationManagerRoleKey, scopeCovers, workspaceAccessWhere, type ScopedGrant, type WorkspaceContext } from "@/lib/access";
 import { db } from "@/lib/db";
 import { deliverIdentityNotice, identityDeliveryMode, identityLink } from "./delivery";
 import { encodePassword, hasCurrentManageGrant, isPrismaError, issueToken, serializable, tokenDigest } from "./security";
@@ -13,7 +13,7 @@ const accessMembership = { where: workspaceAccessWhere, select: { id: true }, ta
 type InvitationIdentity = { userId: string; verifiedHash?: string } | { newPassword: string };
 
 export function canInviteRole(actorGrants: readonly ScopedGrant[], role: { key: string; grants: readonly ScopedGrant[] }) {
-  if (role.key === "ADMIN") return false;
+  if (role.key === "ADMIN" || role.key === legacyLocationManagerRoleKey) return false;
   if (role.key === "EMPLOYEE") return true;
   return actorGrants.some(({ resource, action, scope }) => resource === "role" && action === "manage" && scope === "ALL")
     && role.grants.every((grant) => scopeCovers(actorGrants, grant));
@@ -53,7 +53,7 @@ export async function sendEmployeeInvitation(context: WorkspaceContext, employee
       if (!canInviteRole(actor.role.grants, role)) {
         return { error: "You cannot invite an employee into this role." };
       }
-      const email = normalizeEmail(employee.workEmail);
+      const email = normalizeEmail(employee.workEmail ?? "");
       if (!email) return { error: "Add a valid work email to the employee record first." };
 
       const existing = await tx.employeeInvitation.findUnique({
@@ -153,19 +153,23 @@ export async function acceptEmployeeInvitation(
     return await serializable(async (tx) => {
       const now = new Date();
       const invitation = await tx.employeeInvitation.findFirst({
-        where: { tokenHash, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+        where: {
+          tokenHash, acceptedAt: null, revokedAt: null, expiresAt: { gt: now },
+          role: { key: { notIn: ["ADMIN", legacyLocationManagerRoleKey] } },
+        },
         select: {
           id: true, tenantId: true, employeeId: true, roleId: true, email: true,
           employee: { select: { firstName: true, lastName: true, workEmail: true, status: true, membership: { select: { id: true } } } },
         },
       });
       if (!invitation || invitation.employee.membership || invitation.employee.status === "INACTIVE"
-          || normalizeEmail(invitation.employee.workEmail) !== invitation.email) return { error: invalidInvite };
+          || normalizeEmail(invitation.employee.workEmail ?? "") !== invitation.email) return { error: invalidInvite };
 
       const existing = await tx.user.findUnique({
         where: { email: invitation.email },
-        select: { id: true, passwordHash: true, memberships: accessMembership },
+        select: { id: true, passwordHash: true, mustChangePassword: true, legacyLoginDisabled: true, memberships: accessMembership },
       });
+      if (existing?.legacyLoginDisabled || existing?.mustChangePassword) return { error: signInFirst };
       if (existing && (!("userId" in identity) || existing.id !== identity.userId)) return { error: signInFirst };
       if (existing && "userId" in identity && identity.verifiedHash !== undefined) {
         if (existing.memberships.length) return { error: signInFirst };

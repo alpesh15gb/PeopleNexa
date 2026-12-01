@@ -43,7 +43,8 @@ export default async function LeavePage({ params }: { params: Promise<{ workspac
   return (
     <div className="page-stack">
       <WorkforceHeader area="Time off" title="Leave requests" description="Apply for time off, track your balance, and review leave within your scope."
-        links={[{ label: "Leave calendar", href: `${base}/calendar` }, ...(manage ? [{ label: "Leave policies", href: `${base}/policies` }] : [])]} />
+        links={[{ label: "Leave calendar", href: `${base}/calendar` }, { label: "Balance history", href: `${base}/history` },
+          ...(manage ? [{ label: "Leave policies", href: `${base}/policies` }] : [])]} />
       {self && types.length > 0 && (
         <section className="card" aria-label="Leave balance">
           <div className="section-heading"><div><h2>My leave balance</h2><p>{year} working days, including pending reservations</p></div></div>

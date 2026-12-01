@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { hasTenantGrant } from "@/lib/access";
+import { hasTenantGrant, legacyLocationManagerRoleKey } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 
@@ -39,7 +39,7 @@ export default async function RolesPage({ params }: { params: Promise<{ workspac
     }),
   ]);
 
-  const roleOptions = roles.map(({ id, name }) => ({ id, name }));
+  const roleOptions = roles.map(({ id, key, name }) => ({ id, key, name }));
   const rolesPath = `/w/${workspaceSlug}/admin/roles`;
   return (
     <div className="page-stack">
@@ -109,7 +109,7 @@ export default async function RolesPage({ params }: { params: Promise<{ workspac
                       membershipId={member.id}
                       memberName={member.user.name}
                       currentRoleId={member.roleId}
-                      roles={roleOptions}
+                      roles={roleOptions.filter((role) => role.key !== legacyLocationManagerRoleKey || role.id === member.roleId)}
                     />
                   </td>
                 </tr>
