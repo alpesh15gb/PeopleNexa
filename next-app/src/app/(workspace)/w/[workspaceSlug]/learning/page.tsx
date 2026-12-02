@@ -1,3 +1,4 @@
+import { formatInstant, workspaceTimeZone } from "@/lib/time-zone";
 import { db } from "@/lib/db";
 import { assignTraining, completeTraining, createCourse, createTrainingSession, publishTraining } from "@/modules/talent/people-growth-actions";
 import { peopleFor, talentContext } from "@/modules/talent/server";
@@ -8,6 +9,7 @@ export const metadata = { title: "Training" };
 export default async function Training({ params, searchParams }: { params: Promise<{ workspaceSlug: string }>; searchParams: TalentSearch }) {
   const { workspaceSlug: slug } = await params;
   const { workspace, tenantId, manager } = await talentContext(slug, "training");
+  const zone = await workspaceTimeZone(tenantId);
   const employeeId = workspace.membership.employeeId;
   const now = new Date();
   const [courses, sessions, staff, departments, mine] = await Promise.all([
@@ -19,7 +21,7 @@ export default async function Training({ params, searchParams }: { params: Promi
   ]);
 
   return (
-    <TalentPage title="Training" description="Plan sessions, assign employees, and track participation.">
+    <TalentPage title="Training" description={manager ? "Plan sessions, assign employees, and track participation." : "See the training you are booked on and browse available courses."}>
       <TalentNotice search={searchParams} />
       {manager && <div className="form-grid">
         <Panel title="Create a course"><form action={createCourse.bind(null, slug)}>
@@ -33,8 +35,8 @@ export default async function Training({ params, searchParams }: { params: Promi
               <Input name="session name" label="Session name" />
               <Input name="location" label="Location or delivery method" />
               <Staff staff={staff} name="trainer" label="Trainer" required={false} placeholder="Unassigned" />
-              <Input name="start time" label="Start (UTC)" type="datetime-local" />
-              <Input name="end time" label="End (UTC)" type="datetime-local" />
+              <Input name="start time" label={`Starts (${zone})`} type="datetime-local" />
+              <Input name="end time" label={`Ends (${zone})`} type="datetime-local" />
             </div>
             <div className="form-actions"><Button>Save session draft</Button></div>
           </form>}
@@ -43,7 +45,7 @@ export default async function Training({ params, searchParams }: { params: Promi
       <Panel title="My training">
         {!mine.length && <Empty>You don’t have any published training assignments.</Empty>}
         <ul className="activity-list">{mine.map((item) => <li key={item.id}>
-          <div><strong>{item.session.title}</strong><small className="cell-meta">{utcTime.format(item.session.startsAt)} UTC · {item.session.location}</small></div>
+          <div><strong>{item.session.title}</strong><small className="cell-meta">{formatInstant(item.session.startsAt, zone)} · {item.session.location}</small></div>
           {item.completedAt ? <TalentStatus value="COMPLETE" /> : item.session.endsAt <= now ? (
             <form className="role-assignment" action={completeTraining.bind(null, slug, item.id)}>
               <input type="hidden" name="response" value="COMPLETE" />
@@ -59,7 +61,7 @@ export default async function Training({ params, searchParams }: { params: Promi
       {manager && <Panel title="Training sessions">
         {!sessions.length && <Empty>Training sessions will appear here after you create them.</Empty>}
         <ul className="activity-list">{sessions.map((session) => <li key={session.id}>
-          <div><strong>{session.title}</strong> <TalentStatus value={session.state} /><small className="cell-meta">{session.course.title} · {utcTime.format(session.startsAt)} UTC · {session._count.assignments} participant(s)</small></div>
+          <div><strong>{session.title}</strong> <TalentStatus value={session.state} /><small className="cell-meta">{session.course.title} · {formatInstant(session.startsAt, zone)} · {session._count.assignments} {session._count.assignments === 1 ? "participant" : "participants"}</small></div>
           {session.state !== "CLOSED" && <div className="header-actions">
             <form className="role-assignment" action={assignTraining.bind(null, slug, session.id)}>
               <Staff staff={staff} name="participant" label="Participant" required={false} />

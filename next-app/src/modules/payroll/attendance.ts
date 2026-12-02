@@ -16,6 +16,8 @@ export type PayrollAttendance = {
   issues: string[];
   fingerprint: string;
   hasActivity: boolean;
+  /** Where worked time came from: Attendance clock-ins or approved Time Tracking timesheets. */
+  source: "clock" | "timesheets";
 };
 
 export function payrollMonthBounds(month: string) {
@@ -113,7 +115,7 @@ export async function payrollAttendance(
   const ids = [...new Set(employees.map(({ id }) => id))];
   const employeeScope = { tenantId, employeeId: { in: ids } };
   const weekScope = { ...employeeScope, weekStart: { gte: weekStart(start), lte: weekStart(new Date(end.getTime() - 1)) } };
-  const [punches, boundaries, sheets, adjustments, leave] = await Promise.all([
+  const [punches, boundaries, sheets, adjustments, leave, timeEntries] = await Promise.all([
     tx.clockEvent.findMany({
       where: { ...employeeScope, occurredAt: { gte: start, lt: end } },
       orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
@@ -130,12 +132,19 @@ export async function payrollAttendance(
       orderBy: [{ date: "asc" }, { id: "asc" }],
       select: { id: true, date: true, minutes: true, state: true, request: { select: { employeeId: true } } },
     }),
+    // Timesheet hours (e.g. 9 AM – 6 PM entries) count for people who don't clock in.
+    tx.timeEntry.findMany({
+      where: { tenantId, date: { gte: firstDay, lt: nextMonth }, timesheet: { tenantId, employeeId: { in: ids } } },
+      orderBy: [{ date: "asc" }, { id: "asc" }],
+      select: { id: true, date: true, minutes: true, timesheet: { select: { id: true, employeeId: true, weekStart: true, state: true } } },
+    }),
   ]);
   const punchesByEmployee = groupRows(punches, (row) => row.employeeId);
   const boundariesByEmployee = groupRows(boundaries, (row) => row.employeeId);
   const sheetsByEmployee = groupRows(sheets, (row) => row.employeeId);
   const adjustmentsByEmployee = groupRows(adjustments, (row) => row.employeeId);
   const leaveByEmployee = groupRows(leave, (row) => row.request.employeeId);
+  const timeByEmployee = groupRows(timeEntries, (row) => row.timesheet.employeeId);
   const result = new Map<string, PayrollAttendance>();
 
   for (const employee of employees) {
@@ -173,7 +182,19 @@ export async function payrollAttendance(
     }
 
     const observedMs = [...weeklyMs.values()].reduce((sum, elapsed) => sum + elapsed, 0);
-    const workedMinutes = Math.max(0, Math.floor(observedMs / minuteMs) + approvedCorrections);
+    const clockedMinutes = Math.max(0, Math.floor(observedMs / minuteMs) + approvedCorrections);
+    // Clock-ins win when present; otherwise approved timesheets supply the worked time.
+    const employeeTime = (timeByEmployee.get(employee.id) ?? []).filter((row) => row.date >= employee.startDate);
+    const usesTimesheets = !clockedMinutes && !touchedWeeks.size && employeeTime.length > 0;
+    const timesheetMinutes = employeeTime.reduce((sum, row) => row.timesheet.state === "APPROVED" ? sum + row.minutes : sum, 0);
+    if (usesTimesheets) {
+      const unapproved = [...new Set(employeeTime.filter((row) => row.timesheet.state !== "APPROVED").map((row) => isoDate(row.timesheet.weekStart)))];
+      for (const week of unapproved) {
+        const label = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${week}T00:00:00Z`));
+        issues.add(`The timesheet for the week of ${label} is not approved yet. Approve it in Time Tracking, then refresh attendance.`);
+      }
+    }
+    const workedMinutes = usesTimesheets ? timesheetMinutes : clockedMinutes;
     if (!workedMinutes) issues.add("Confirm zero worked minutes or enter the reviewed time.");
     if (employeeLeave.some((row) => row.state === "PENDING")) issues.add("Leave in this period is still pending approval.");
     if (employeeLeave.some((row) => row.date < employee.startDate)) issues.add("Leave exists before the employee’s start date.");
@@ -181,9 +202,10 @@ export async function payrollAttendance(
       row.state === "APPROVED" && row.date >= employee.startDate ? total + row.minutes : total, 0);
     const fingerprint = createHash("sha256").update(JSON.stringify([
       month, employee.id, employee.startDate, employeePunches, usedBoundaries, relevantSheets, employeeAdjustments, employeeLeave,
+      ...(usesTimesheets ? [employeeTime] : []),
     ])).digest("hex");
-    const hasActivity = Boolean(employeePunches.length || observedMs || relevantSheets.length || employeeAdjustments.length || employeeLeave.length);
-    result.set(employee.id, { workedMinutes, approvedLeaveMinutes, issues: [...issues], fingerprint, hasActivity });
+    const hasActivity = Boolean(employeePunches.length || observedMs || relevantSheets.length || employeeAdjustments.length || employeeLeave.length || employeeTime.length);
+    result.set(employee.id, { workedMinutes, approvedLeaveMinutes, issues: [...issues], fingerprint, hasActivity, source: usesTimesheets ? "timesheets" : "clock" });
   }
   return result;
 }

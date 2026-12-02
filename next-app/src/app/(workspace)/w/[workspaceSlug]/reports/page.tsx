@@ -1,3 +1,4 @@
+import { AutoRefresh } from "@/components/auto-refresh";
 import { EmptyRow, ModuleCard, ModuleFeedback, ModuleHeader, type ModuleQuery, ModuleStatus } from "@/components/module-ui";
 import { db } from "@/lib/db";
 import { moduleEmployeeWhere } from "@/lib/module-access";
@@ -41,7 +42,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
               <option value="0">Off</option><option value="24">Daily</option><option value="168">Weekly</option>
             </select></label><button className="button button-secondary">Save</button>
           </form>{report.nextRunAt && <small>Next run {employeeDate(report.nextRunAt)}</small>}</td>
-          <td><form action={queueReport.bind(null, workspaceSlug)}><input type="hidden" name="id" value={report.id} /><button className="button button-primary">Queue CSV</button></form></td>
+          <td><form action={queueReport.bind(null, workspaceSlug)}><input type="hidden" name="id" value={report.id} /><button className="button button-primary">Export CSV</button></form></td>
         </tr>)}
         {!reports.length && <EmptyRow span={4} message="Save a report to create an export." />}
       </tbody></table></div>
@@ -49,9 +50,12 @@ export default async function Reports({ params, searchParams }: { params: Promis
     <ModuleCard title="Export history">
       <div className="table-wrap"><table className="data-table"><thead><tr><th scope="col">Report</th><th scope="col">Requested</th><th scope="col">Status</th><th scope="col">File</th></tr></thead><tbody>
         {jobs.map((job) => <tr key={job.id}><td>{job.definition.title}</td><td>{employeeDate(job.createdAt)}</td><td><ModuleStatus state={job.status} /></td><td>{job.status === "READY" && <a href={`${base}/export/${job.id}`}>Download CSV</a>}</td></tr>)}
-        {!jobs.length && <EmptyRow span={4} message="Queued and completed exports appear here." />}
+        {!jobs.length && <EmptyRow span={4} message="Click Export CSV on a saved report and the file appears here." />}
       </tbody></table></div>
-      <p className="muted">Refresh this page to check queued exports. Scheduled reports run through the report worker.</p>
+      <AutoRefresh active={jobs.some((job) => job.status === "QUEUED" || job.status === "RUNNING")} />
+      <p className="muted">{jobs.some((job) => job.status === "QUEUED" || job.status === "RUNNING")
+        ? "Preparing your export… this page updates by itself when the file is ready."
+        : "Exports usually take a few seconds. Scheduled reports are produced automatically."}</p>
     </ModuleCard>
   </div>;
 }

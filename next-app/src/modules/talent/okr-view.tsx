@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import { formatInstant } from "@/lib/time-zone";
 import { checkInKeyResult, removeKeyResult, saveKeyResult } from "./okr-actions";
 import { Button, Input, utcTime } from "./ui";
 import styles from "./okr-view.module.css";
@@ -59,7 +60,8 @@ function KeyResultFields({ result }: { result?: KeyResult }) {
   </div>;
 }
 
-export function KeyResults({ slug, goalId, results, editable, checkIn, employee, kind }: {
+export function KeyResults({ slug, goalId, results, editable, checkIn, employee, kind, timeZone = "UTC" }: {
+  timeZone?: string;
   slug: string;
   goalId: string;
   results: KeyResult[];
@@ -117,7 +119,7 @@ export function KeyResults({ slug, goalId, results, editable, checkIn, employee,
         <summary>Check-in history</summary>
         <ul className="activity-list">{result.checkIns.map((entry) => <li key={entry.id}>
           <span>{entry.previousValue.toString()} to {entry.currentValue.toString()} {result.unit}{entry.note && ` · ${entry.note}`}</span>
-          <small>{utcTime.format(entry.createdAt)} UTC</small>
+          <small>{formatInstant(entry.createdAt, timeZone)}</small>
         </li>)}</ul>
       </details>}
     </article>)}

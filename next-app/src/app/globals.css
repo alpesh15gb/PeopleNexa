@@ -378,3 +378,80 @@ body:has(.workspace-mobile-drawer[open], .workspace-search-dialog[open]) { overf
   .directory-toolbar { padding-inline: .65rem; }
   .directory-filter-toggle { right: .65rem; }
 }
+
+/* Timesheets: step-by-step hour entry and a day-by-day week view. */
+.link-button { border: 0; background: none; padding: 0; color: var(--blue-dark); font-weight: 650; font-size: .875rem; text-decoration: underline; text-underline-offset: 3px; }
+.optional-details { margin-top: .9rem; }
+.optional-details > summary { cursor: pointer; color: var(--blue-dark); font-weight: 650; font-size: .9rem; }
+.optional-details[open] > summary { margin-bottom: .65rem; }
+.time-entry-form { display: grid; gap: 1.1rem; }
+.time-step { margin: 0; padding: 0; border: 0; display: grid; gap: .7rem; }
+.time-step legend { display: flex; align-items: center; gap: .5rem; padding: 0; margin-bottom: .7rem; font-weight: 680; color: var(--ink); }
+.step-number { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--teal-light); color: var(--teal-dark); font-size: .82rem; font-weight: 750; }
+.day-picker { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .45rem; }
+.day-chip { position: relative; display: grid; gap: .05rem; justify-items: center; padding: .55rem .25rem; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; text-align: center; }
+.day-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.day-chip:hover { border-color: #9fc0e4; }
+.day-chip:has(input:focus-visible) { outline: 3px solid #1176c8; outline-offset: 2px; }
+.day-chip.is-selected { border-color: var(--blue); background: #eaf3fd; }
+.day-chip.is-selected strong::before { content: "✓ "; color: var(--blue); }
+.day-chip.is-disabled { cursor: not-allowed; opacity: .5; background: #f6f8fa; }
+.day-chip small { font-size: .75rem; }
+.day-chip-state { color: #5a6f84; }
+.chip-actions { display: flex; flex-wrap: wrap; gap: 1rem; }
+.preset-row { display: flex; flex-wrap: wrap; gap: .45rem; }
+.preset-chip { border: 1.5px solid var(--line); border-radius: 100px; background: var(--surface); padding: .35rem .8rem; font-size: .85rem; font-weight: 620; color: #34475d; }
+.preset-chip:hover { border-color: #9fc0e4; }
+.preset-chip.is-selected { border-color: var(--teal); background: var(--teal-light); color: var(--teal-dark); }
+.time-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 1.2rem; }
+.time-summary { padding: .65rem .85rem; border-radius: 8px; background: #f2f7fd; color: #34475d; font-size: .9rem; }
+.time-summary strong { color: var(--ink); }
+.time-summary.is-invalid { background: #fbefef; color: #9c3336; }
+.timesheet-summary { padding: 1.1rem 1.25rem; display: grid; gap: .8rem; }
+.timesheet-stats { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; }
+.timesheet-stats > div { display: grid; gap: .2rem; justify-items: start; }
+.timesheet-stats strong { font-size: 1.35rem; letter-spacing: -.02em; }
+.timesheet-summary .form-actions { margin-top: 0; }
+.review-note { padding: .6rem .8rem; border-radius: 8px; background: #fbf0dc; color: #5d4210; }
+.review-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; }
+.review-actions .optional-details { margin-top: 1.35rem; }
+.this-week { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; }
+.timesheet-week { list-style: none; margin: .6rem 0 0; padding: 0; }
+.timesheet-week > li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 5.5rem; gap: 1rem; align-items: start; padding: .75rem 1rem; border-top: 1px solid #e9eef3; }
+.timesheet-week > li.is-today { background: #f6fafe; box-shadow: inset 3px 0 0 var(--blue); }
+.timesheet-day { display: grid; }
+.timesheet-entries { display: grid; gap: .5rem; font-size: .9rem; }
+.timesheet-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .8rem; }
+.timesheet-entry > div:first-child { flex: 1 1 12rem; }
+.timesheet-entry form { display: flex; flex-direction: column; align-items: flex-end; }
+.entry-hours { font-weight: 650; color: var(--ink); }
+.timesheet-day-total { text-align: right; font-weight: 700; color: var(--ink); }
+@media (max-width: 700px) {
+  .day-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .time-grid { grid-template-columns: 1fr 1fr; }
+  .timesheet-week > li { grid-template-columns: 4.5rem minmax(0, 1fr); }
+  .timesheet-day-total { grid-column: 2; text-align: left; }
+}
+.form-section > p.muted { margin-bottom: .85rem; }
+
+/* Dashboard: personal "My week" strip */
+.my-week { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 1rem; }
+.my-week-card { display: grid; gap: .2rem; padding: 1rem 1.1rem; text-decoration: none; color: var(--ink); }
+.my-week-card:hover { border-color: #9fc0e4; background: #f8fbff; }
+.my-week-card strong { font-size: 1.35rem; letter-spacing: -.03em; }
+.my-week-card span { color: var(--blue-dark); font-size: .86rem; font-weight: 620; }
+.dashboard-section-title { margin-top: .5rem; font-size: 1rem; color: var(--muted); }
+.leave-actions { min-width: 14rem; }
+.leave-decision { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem .8rem; margin-bottom: .45rem; }
+.leave-decision details > summary, .leave-actions > details > summary { cursor: pointer; color: var(--blue-dark); font-weight: 620; font-size: .86rem; }
+.leave-decision details > summary { padding-top: .45rem; }
+
+/* Phones: stack table rows into cards so actions (Approve, Review, Open) are visible without sideways scrolling. */
+@media (max-width: 600px) {
+  .data-table:not([role="table"]) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .data-table:not([role="table"]), .data-table:not([role="table"]) tbody, .data-table:not([role="table"]) tr, .data-table:not([role="table"]) td { display: block; width: 100%; }
+  .data-table:not([role="table"]) tr { padding: .6rem 0; border-bottom: 1px solid #e9eef3; }
+  .data-table:not([role="table"]) tbody tr:last-child { border-bottom: 0; }
+  .data-table:not([role="table"]) td { border: 0; padding: .22rem 1rem; }
+  .data-table:not([role="table"]) td:empty { display: none; }
+}

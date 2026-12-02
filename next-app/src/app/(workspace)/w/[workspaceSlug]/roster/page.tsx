@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { canManage, displayDay, displayMinutes, getModule, isoDate, parseDay, personName, plusDays, readStaff, weekStart } from "@/modules/workforce/common";
 import { WorkforceForm } from "@/modules/workforce/form";
 import { cancelShift, createShift, publishWeek } from "@/modules/workforce/roster-actions";
-import { dayBoundary, displayShiftTime, localDate, localWeek } from "@/modules/workforce/roster-time";
+import { dayBoundary, displayShiftRange, localDate, localWeek } from "@/modules/workforce/roster-time";
+import { breakChoices } from "@/modules/workforce/clock";
 import { Empty, Field, Panel, StaffSelect, Status, WorkforceHeader } from "@/modules/workforce/view";
 
 export default async function RosterPage({ params, searchParams }: {
@@ -38,33 +39,39 @@ export default async function RosterPage({ params, searchParams }: {
   const base = `/w/${slug}/roster`;
   const view = month ? "month" : "week";
   const periodLink = (day: Date) => `${base}?view=${view}&at=${isoDate(day)}`;
+  const today = localDate(new Date(), timeZone);
+  const defaultShiftDay = today >= isoDate(start) && today < isoDate(end) ? today : isoDate(start);
   const drafts = shifts.filter((shift) => shift.state === "DRAFT" && shift.startAt >= firstInstant);
 
   return <div className="page-stack">
-    <WorkforceHeader area="Workforce" title="Roster" description="Plan shifts and review published schedules." />
+    <WorkforceHeader area="Workforce" title="Roster" description={manage ? "Plan shifts, then publish them so employees can see their schedule." : "Your published shifts. Use the arrows to see other weeks."} />
     <section className="card" aria-label="Schedule controls">
       <form className="filter-bar">
         <Field label="Date"><input type="date" name="at" defaultValue={isoDate(start)} required /></Field>
         <Field label="View"><select name="view" defaultValue={view}><option value="week">Week</option><option value="month">Month</option></select></Field>
         <button className="button button-secondary">Show schedule</button>
-        <Link className="button button-secondary" href={periodLink(prev)}>Previous</Link>
-        <Link className="button button-secondary" href={periodLink(end)}>Next</Link>
+        <Link className="button button-secondary" href={periodLink(prev)}>← Previous {view}</Link>
+        <Link className="button button-secondary" href={periodLink(end)}>Next {view} →</Link>
       </form>
     </section>
     {manage && staff.length > 0 && <Panel title="Schedule a shift">
-      <p className="muted">Enter local times in {timeZone}. An overnight shift ends on the next date.</p>
+      <p className="muted" style={{ marginBottom: "1rem" }}>Times are in {timeZone}. If the finish time is earlier than the start (e.g. 10 PM – 6 AM), the shift ends the next day.</p>
       <WorkforceForm action={createShift.bind(null, slug)} submit="Save draft shift">
         <div className="form-grid">
           <Field label="Employee"><StaffSelect staff={staff} /></Field>
-          <Field label="Shift label"><input name="label" maxLength={100} required /></Field>
-          <Field label="Starts at"><input type="datetime-local" name="startAt" required /></Field>
-          <Field label="Ends at"><input type="datetime-local" name="endAt" required /></Field>
-          <Field label="Location"><input name="location" list="roster-locations" maxLength={100} required /></Field>
-          <Field label="Unpaid break, minutes"><input type="number" name="breakMinutes" min="0" max="720" defaultValue={0} required /></Field>
-          <Field label="Notes"><textarea name="notes" rows={2} maxLength={1000} /></Field>
+          <Field label="Shift name"><input name="label" maxLength={100} defaultValue="Day shift" placeholder="e.g. Day shift, Night shift" required /></Field>
+          <Field label="Date"><input type="date" name="shiftDate" defaultValue={defaultShiftDay} required /></Field>
+          <Field label="Location"><input name="location" list="roster-locations" maxLength={100} placeholder="Choose or type a location" required /></Field>
         </div>
+        <div className="time-grid" style={{ marginTop: "1rem" }}>
+          <Field label="Starts at"><input type="time" name="startTime" defaultValue="09:00" step={300} required /></Field>
+          <Field label="Finishes at"><input type="time" name="endTime" defaultValue="18:00" step={300} required /></Field>
+          <Field label="Unpaid break"><select name="breakMinutes" defaultValue={60}>
+            {breakChoices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select></Field>
+        </div>
+        <div style={{ marginTop: "1rem" }}><Field label="Notes (optional)"><textarea name="notes" rows={2} maxLength={1000} /></Field></div>
         <datalist id="roster-locations">{locations.map((item) => <option key={item.id} value={item.name} />)}</datalist>
-        <details><summary>Repeated times during a clock change</summary>
+        <details className="optional-details"><summary>Daylight-saving clock change on this date?</summary>
           <div className="form-grid">
             <Field label="Start occurrence"><select name="startAtOccurrence"><option value="earlier">Earlier</option><option value="later">Later</option></select></Field>
             <Field label="End occurrence"><select name="endAtOccurrence"><option value="earlier">Earlier</option><option value="later">Later</option></select></Field>
@@ -83,11 +90,11 @@ export default async function RosterPage({ params, searchParams }: {
       {shifts.length ? <div className="table-wrap"><table className="data-table">
         <thead><tr><th scope="col">Shift</th><th scope="col">Employee</th><th scope="col">Time and location</th><th scope="col">Status</th>{manage && <th scope="col">Actions</th>}</tr></thead>
         <tbody>{shifts.map((shift) => <tr key={shift.id}>
-          <td><strong>{shift.label}</strong><br /><small>{localDate(shift.startAt, shift.timeZone)}</small>
+          <td><strong>{shift.label}</strong>
             {shift.notes && <p>{shift.notes}</p>}</td>
           <td>{personName(byId.get(shift.employeeId))}</td>
-          <td>{displayShiftTime(shift.startAt, shift.timeZone)} – {displayShiftTime(shift.endAt, shift.timeZone)}<br />
-            <small>{shift.location} · {shift.timeZone} · {displayMinutes(Math.floor((shift.endAt.getTime() - shift.startAt.getTime()) / 60_000) - shift.breakMinutes)} work</small></td>
+          <td>{displayShiftRange(shift.startAt, shift.endAt, shift.timeZone)}<br />
+            <small>{shift.location} · {displayMinutes(Math.floor((shift.endAt.getTime() - shift.startAt.getTime()) / 60_000) - shift.breakMinutes)} paid{shift.breakMinutes ? ` · ${shift.breakMinutes} min break` : ""}</small></td>
           <td><Status state={shift.state} /></td>
           {manage && <td>{shift.state !== "CANCELLED" && <details><summary>Cancellation</summary>
             <WorkforceForm action={cancelShift.bind(null, slug, shift.id)} submit="Cancel shift" compact>

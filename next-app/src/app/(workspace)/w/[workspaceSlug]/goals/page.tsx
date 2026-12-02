@@ -1,3 +1,4 @@
+import { formatInstant, workspaceTimeZone } from "@/lib/time-zone";
 import { ChevronDown, LibraryBig, Plus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -20,6 +21,7 @@ export default async function Goals({ params, searchParams }: { params: Promise<
   const { employee, type, panel, error, notice } = await searchParams;
   const { workspace, tenantId, manager } = await talentContext(slug, "goals");
   const ownerId = workspace.membership.employeeId;
+  const zone = await workspaceTimeZone(tenantId);
   const [staff, approvable] = await Promise.all([
     peopleFor(workspace, "goals"),
     can(workspace, "goals", "approve") ? peopleFor(workspace, "goals", "approve") : [],
@@ -82,14 +84,14 @@ export default async function Goals({ params, searchParams }: { params: Promise<
         <form action={createGoal.bind(null, slug)}>
           {filterFields}
           <div className="form-grid">
-            <Select key={kind ?? "all"} name="goal type" label="Type" value={kind === "okrs" ? "OKR" : "GOAL"} values={[{ value: "GOAL", label: "Individual goal" }, { value: "OKR", label: "Objective with key results" }]} />
+            <Select key={`type:${kind ?? "all"}`} name="goal type" label="Type" value={kind === "okrs" ? "OKR" : "GOAL"} values={[{ value: "GOAL", label: "Individual goal" }, { value: "OKR", label: "Objective with key results" }]} />
             <Select name="goal template" label="Goal library template" values={templates.map((template) => ({ value: template.id, label: template.title }))} required={false} placeholder="No template" />
-            <Staff key={employeeFilter ?? "all"} staff={assignmentStaff} required={!ownerId || !!employeeFilter} placeholder={ownerId && !employeeFilter ? "Assign to yourself" : "Select an employee"} value={employeeFilter} />
-            <Input name="goal name" label="Name or template default" required={false} />
+            <Staff key={`owner:${employeeFilter ?? "all"}`} staff={ownerId && !employeeFilter ? assignmentStaff.filter((person) => person.id !== ownerId) : assignmentStaff} required={!ownerId || !!employeeFilter} placeholder={ownerId && !employeeFilter ? "Assign to yourself" : "Select an employee"} value={employeeFilter} />
+            <Input name="goal name" label={templates.length ? "Goal name (blank = use template)" : "Goal name"} required={!templates.length} />
             <Input name="due date" label="Due date" type="date" />
-            <Input name="weight" label="Weight (%) or template default" type="number" min={1} max={100} required={false} />
+            <Input name="weight" label={templates.length ? "Weight % (blank = use template)" : "Weight % (how much it counts, optional)"} type="number" min={1} max={100} required={false} />
             <Select name="parent goal" label="Parent goal" required={false} placeholder="None" values={parents.map((goal) => ({ value: goal.id, label: `${goal.title} · ${people.get(goal.employeeId) ?? "Employee"}` }))} />
-            <Textbox name="details" label="Goal details or template default" maxLength={1500} required={false} />
+            <Textbox name="details" label={templates.length ? "Details (blank = use template)" : "Details (optional)"} maxLength={1500} required={false} />
           </div>
           <div className="form-actions">
             <Button>Create draft</Button>
@@ -108,7 +110,7 @@ export default async function Goals({ params, searchParams }: { params: Promise<
         </div>
         {staff.length > 1 && <form action={pagePath} method="get" className={styles.employeeFilter}>
           {kind && <input type="hidden" name="type" value={kind} />}
-          <Staff key={employeeFilter ?? "all"} name="employee" label="Filter by employee" staff={staff} required={false} placeholder="All employees in scope" value={employeeFilter} />
+          <Staff key={`filter:${employeeFilter ?? "all"}`} name="employee" label="Filter by employee" staff={staff} required={false} placeholder="All employees in scope" value={employeeFilter} />
           <Button secondary>Apply filter</Button>
         </form>}
         {goals.length === 0 && <Empty>{employeeFilter || kind ? "No goals or objectives match these filters." : "There are no goals or objectives yet."}</Empty>}
@@ -127,23 +129,33 @@ export default async function Goals({ params, searchParams }: { params: Promise<
                 <GoalProgress label={goal.isObjective ? "Objective progress" : "Goal progress"} value={goal.progress} />
                 {goal.updates.length > 0 && <details className={styles.disclosure}>
                   <summary>Progress history</summary>
-                  <ul className="activity-list">{goal.updates.map((update) => <li key={update.id}><span>{update.action === "KEY_RESULT_CHECK_IN" ? "Key result check-in" : update.action.toLowerCase()} · {update.progress}%{update.note && ` · ${update.note}`}</span><small>{utcTime.format(update.createdAt)} UTC</small></li>)}</ul>
+                  <ul className="activity-list">{goal.updates.map((update) => <li key={update.id}><span>{update.action === "KEY_RESULT_CHECK_IN" ? "Key result check-in" : update.action.toLowerCase()} · {update.progress}%{update.note && ` · ${update.note}`}</span><small>{formatInstant(update.createdAt, zone)}</small></li>)}</ul>
                 </details>}
               </div>
-              {goal.isObjective && <KeyResults slug={slug} goalId={goal.id} results={goal.keyResults} editable={editableDraft} checkIn={ownerActions && (goal.state === "APPROVED" || goal.state === "COMPLETE")} employee={employeeFilter} kind={kind} />}
+              {goal.isObjective && <KeyResults slug={slug} goalId={goal.id} results={goal.keyResults} editable={editableDraft} checkIn={ownerActions && (goal.state === "APPROVED" || goal.state === "COMPLETE")} employee={employeeFilter} kind={kind} timeZone={zone} />}
               {editableDraft && (!goal.isObjective || goal.keyResults.length > 0) && <form className="form-actions" action={updateGoal.bind(null, slug, goal.id)}>
                 {filterFields}
                 <input type="hidden" name="current status" value={goal.state} />
                 <input type="hidden" name="goal action" value="SUBMIT" />
                 <Button secondary>Submit for approval</Button>
               </form>}
-              {canApprove && <form action={updateGoal.bind(null, slug, goal.id)} className="form-actions">
-                {filterFields}
-                <input type="hidden" name="current status" value={goal.state} />
-                <Select name="goal action" label="Decision" values={[{ value: "APPROVE", label: "Approve" }, { value: "REJECT", label: "Reject" }]} />
-                <Input name="note" label="Decision note (required to reject)" required={false} maxLength={1000} />
-                <Button secondary>Record decision</Button>
-              </form>}
+              {canApprove && <div className="leave-decision">
+                <form action={updateGoal.bind(null, slug, goal.id)}>
+                  {filterFields}
+                  <input type="hidden" name="current status" value={goal.state} />
+                  <input type="hidden" name="goal action" value="APPROVE" />
+                  <Button>Approve goal</Button>
+                </form>
+                <details><summary>Send back…</summary>
+                  <form action={updateGoal.bind(null, slug, goal.id)} className="module-form">
+                    {filterFields}
+                    <input type="hidden" name="current status" value={goal.state} />
+                    <input type="hidden" name="goal action" value="REJECT" />
+                    <Input name="note" label="What should the employee change?" maxLength={1000} />
+                    <Button secondary>Send back to employee</Button>
+                  </form>
+                </details>
+              </div>}
               {ownerActions && !goal.isObjective && goal.state === "APPROVED" && <form action={updateGoal.bind(null, slug, goal.id)} className="form-actions">
                 {filterFields}
                 <input type="hidden" name="current status" value={goal.state} />

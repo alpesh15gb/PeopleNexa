@@ -1,7 +1,7 @@
 "use server";
 
 import {
-  audit, bounded, canReview, check, isoDate, numeric, ownEmployee, periodStart, plusDays, requiredPerson, runCommand,
+  audit, bounded, canReview, check, field, isoDate, numeric, ownEmployee, periodStart, plusDays, requiredPerson, runCommand,
   type FormResult, type Tx,
 } from "./common";
 import { recordPunch } from "./record-punch";
@@ -100,8 +100,9 @@ export async function adjustAttendance(slug: string, id: string, _state: FormRes
     const sheet = await tx.attendanceSheet.findFirst({ where: { tenantId, id, state: "RETURNED" } });
     check(sheet, "Return this attendance sheet before recording a correction.");
     check(canReview(context, "attendance", await requiredPerson(tx, context, sheet.employeeId)), "This attendance sheet is outside your review scope.");
-    const minutes = numeric(form, "minutes", "a correction in minutes", -1440, 1440);
-    check(minutes !== 0, "Enter a nonzero correction.");
+    const size = numeric(form, "hours", "hours", 0, 24) * 60 + numeric(form, "extraMinutes", "minutes", 0, 59);
+    check(size > 0 && size <= 1440, "Enter a correction between 1 minute and 24 hours.");
+    const minutes = field(form, "direction") === "remove" ? -size : size;
     const summary = await summarize(tx, tenantId, sheet.employeeId, sheet.weekStart);
     check(summary.totalMinutes + minutes >= 0, "The adjustment cannot result in a negative period total.");
     await tx.attendanceAdjustment.create({ data: {

@@ -1,5 +1,7 @@
 "use server";
 
+import { workspaceTimeZone } from "@/lib/time-zone";
+
 import { audit, ensure, field, idField, instant, integer, lines, manage, option, readLines, talentAction, tenantPerson, validId } from "./server";
 
 export async function createOnboardingTemplate(slug: string, form: FormData) {
@@ -29,7 +31,7 @@ export async function createOnboardingEvent(slug: string, form: FormData) {
     ensure(template, "Select a checklist from this workspace.");
     const event = await tx.onboardingCase.create({ data: {
       tenantId, employeeId, templateId: template.id, title: field(form, "event name"), kind: template.kind,
-      tasks: { create: readLines(template.taskNames).map((title) => ({ title, assigneeId: delegate ?? employeeId })) },
+      tasks: { create: readLines(template.taskNames).map((title, position) => ({ title, position, assigneeId: delegate ?? employeeId })) },
     } });
     await audit(tx, ws, "OnboardingCase", event.id, "CREATE", `Opened a ${template.kind.toLowerCase()} event.`);
     return "Event created and tasks assigned.";
@@ -75,8 +77,9 @@ export async function createTrainingSession(slug: string, form: FormData) {
     ensure(await tx.course.findFirst({ where: { tenantId, id: courseId }, select: { id: true } }), "Choose a course from this workspace.");
     const trainerId = idField(form, "trainer", false);
     if (trainerId) await tenantPerson(tx, ws, trainerId);
-    const startsAt = instant(form, "start time");
-    const endsAt = instant(form, "end time");
+    const zone = await workspaceTimeZone(tenantId);
+    const startsAt = instant(form, "start time", zone);
+    const endsAt = instant(form, "end time", zone);
     ensure(startsAt < endsAt, "End time must follow the start time.");
     const session = await tx.trainingSession.create({ data: {
       tenantId, trainerId, courseId, startsAt, endsAt, title: field(form, "session name"), location: field(form, "location"),

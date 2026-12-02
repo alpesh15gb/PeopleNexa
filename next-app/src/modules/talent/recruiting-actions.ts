@@ -1,5 +1,7 @@
 "use server";
 
+import { workspaceTimeZone } from "@/lib/time-zone";
+
 import { revalidatePath } from "next/cache";
 import { redirect, notFound } from "next/navigation";
 import type { ApplicationStage } from "@prisma/client";
@@ -150,7 +152,7 @@ export async function moveApplication(slug: string, id: string, form: FormData) 
     if (to === "PREBOARDING") {
       await tx.onboardingCase.create({ data: {
         tenantId, applicationId: id, title: "Candidate preboarding", kind: "PREBOARDING",
-        tasks: { create: [{ title: "Confirm start date and eligibility" }, { title: "Review pre-employment information" }] },
+        tasks: { create: [{ title: "Confirm start date and eligibility", position: 0 }, { title: "Review pre-employment information", position: 1 }] },
       } });
     }
     await audit(tx, ws, "Application", id, "STAGE", `Moved an application from ${from.toLowerCase()} to ${to.toLowerCase()}.`);
@@ -167,7 +169,7 @@ export async function scheduleInterview(slug: string, id: string, form: FormData
     await tenantPerson(tx, ws, interviewerId);
     const app = await tx.application.findFirst({ where: { tenantId, id, stage: "INTERVIEW" }, select: { id: true } });
     ensure(app, "Only applications at the interview stage can receive interview appointments.");
-    const scheduledAt = instant(form, "interview time");
+    const scheduledAt = instant(form, "interview time", await workspaceTimeZone(tenantId));
     ensure(scheduledAt > new Date(), "Choose a future interview time.");
     await tx.talentInterview.create({ data: { tenantId, applicationId: id, interviewerId, title: field(form, "title"), scheduledAt } });
     await audit(tx, ws, "Application", id, "INTERVIEW_SCHEDULE", "Scheduled a candidate interview.");
@@ -233,7 +235,7 @@ export async function hireApplicant(slug: string, id: string, form: FormData) {
     await tx.onboardingCase.create({ data: {
       tenantId, applicationId: id, employeeId: employee.id, templateId: template?.id,
       kind: "ONBOARDING", title: "New employee onboarding",
-      tasks: { create: (template ? readLines(template.taskNames) : ["Review the employee handbook", "Confirm first-week orientation"]).map((title) => ({ title, assigneeId: employee.id })) },
+      tasks: { create: (template ? readLines(template.taskNames) : ["Review the employee handbook", "Confirm first-week orientation"]).map((title, position) => ({ title, position, assigneeId: employee.id })) },
     } });
     await audit(tx, ws, "Application", id, "HIRE", "Converted a candidate application to an employee and onboarding case.");
     await audit(tx, ws, "Employee", employee.id, "CREATE", `Employee ${employeeNumber} was created through recruitment.`);

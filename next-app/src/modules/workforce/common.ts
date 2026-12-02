@@ -8,13 +8,13 @@ import { db } from "@/lib/db";
 import { moduleEmployeeWhere } from "@/lib/module-access";
 import { parseDay } from "./calendar";
 
-export { dayMs, isoDate, parseDay, plusDays, weekStart } from "./calendar";
+export { dayMs, isoDate, parseDay, plusDays, weekChoices, weekRangeLabel, weekStart } from "./calendar";
 
 export type WorkforceModule = "leave" | "requests" | "time" | "attendance" | "roster";
 export type FormResult = { error?: string; message?: string };
 export type Tx = Prisma.TransactionClient;
-export type StaffMember = { id: string; firstName: string; lastName: string; managerId: string | null };
-export const staffSelect = { id: true, firstName: true, lastName: true, managerId: true } as const;
+export type StaffMember = { id: string; firstName: string; lastName: string; managerId: string | null; status?: string };
+export const staffSelect = { id: true, firstName: true, lastName: true, managerId: true, status: true } as const;
 
 export class WorkflowError extends Error {}
 
@@ -108,7 +108,7 @@ export async function getModule(slug: string, module: WorkforceModule) {
 export async function readStaff(context: WorkspaceContext, module: WorkforceModule) {
   return db.employee.findMany({
     where: canManage(context, module) ? { tenantId: context.tenant.id } : moduleEmployeeWhere(context, module),
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
+    orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }],
     select: staffSelect,
   });
 }

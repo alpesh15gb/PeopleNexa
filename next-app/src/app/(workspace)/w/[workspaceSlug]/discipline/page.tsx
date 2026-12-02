@@ -25,7 +25,7 @@ export default async function Discipline({ params, searchParams }: { params: Pro
   const privateById = new Map(privateCases.map((record) => [record.id, record]));
   const cases = [...privateCases, ...ownCases.filter((own) => !privateCases.some((item) => item.id === own.id))];
   return <div className="page-stack">
-    <ModuleHeader title="Discipline" description="Manage restricted investigations, employee actions, and appeals." />
+    <ModuleHeader title="Discipline" description={manage || review ? "Manage restricted investigations, employee actions, and appeals." : "Any formal HR case about you appears here, where you can read it, acknowledge it, or appeal."} />
     <ModuleFeedback query={searchParams} />
     {manage && <ModuleCard title="Open case">
       <form action={createCase.bind(null, workspaceSlug)}>

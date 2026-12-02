@@ -44,3 +44,11 @@ export function dayBoundary(day: Date, timeZone: string) {
 export function displayShiftTime(date: Date, timeZone: string) {
   return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone }).format(date);
 }
+
+/** "Wed, 2 Dec · 9:00 AM – 6:00 PM", adding the end date only when the shift runs past midnight. */
+export function displayShiftRange(startAt: Date, endAt: Date, timeZone: string) {
+  const day = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
+  const time = new Intl.DateTimeFormat("en", { timeStyle: "short", timeZone });
+  const sameDay = localDate(startAt, timeZone) === localDate(endAt, timeZone);
+  return `${day.format(startAt)} · ${time.format(startAt)} – ${sameDay ? "" : `${day.format(endAt)} `}${time.format(endAt)}`;
+}

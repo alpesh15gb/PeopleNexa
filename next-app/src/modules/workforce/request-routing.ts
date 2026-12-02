@@ -16,9 +16,9 @@ export function approvalStages(item: Route) {
 }
 
 export function approvalLabel(stages: number) {
-  if (stages === 2) return "Supervisor then tenant approver";
-  if (stages === 1) return "One authorized approver";
-  return "Direct processing";
+  if (stages === 2) return "Needs approval from your manager, then HR";
+  if (stages === 1) return "Needs one approval";
+  return "No approval needed, goes straight to the team that handles it";
 }
 
 export function hasSupervisorGrant(context: WorkspaceContext) {

@@ -212,6 +212,8 @@ model OnboardingTask {
   caseId      String          @db.Uuid
   assigneeId  String?         @db.Uuid
   title       String
+  /// Order of the task within its checklist (template line order).
+  position    Int             @default(0)
   state       TalentTaskState @default(INCOMPLETE)
   note        String          @default("")
   progressAt  DateTime        @updatedAt @db.Timestamptz(3)

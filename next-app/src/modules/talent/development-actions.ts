@@ -45,8 +45,8 @@ export async function createGoal(slug: string, form: FormData) {
     const template = templateId ? await tx.talentGoalTemplate.findFirst({ where: { tenantId, id: templateId } }) : null;
     ensure(!templateId || template, "That goal template is unavailable.");
     const title = field(form, "goal name", 120, false) || template?.title;
-    const description = field(form, "details", 1500, false) || template?.description;
-    ensure(title && description, "Enter a goal name and details or choose a goal template.");
+    const description = field(form, "details", 1500, false) || template?.description || "";
+    ensure(title, "Enter a goal name or choose a goal template.");
     const weight = field(form, "weight", 3, false) ? integer(form, "weight", 1, 100) : template?.weight ?? 100;
     const type = field(form, "goal type", 5, false) || "GOAL";
     ensure(type === "GOAL" || type === "OKR", "Choose a goal or an OKR objective.");
@@ -94,7 +94,13 @@ export async function updateGoal(slug: string, id: string, form: FormData) {
     await tx.goal.update({ where: { id, tenantId, state: goal.state, progress: goal.progress }, data: { state: target, progress } });
     await tx.goalUpdate.create({ data: { tenantId, goalId: id, actorId: ws.user.id, action, progress, note } });
     await audit(tx, ws, "Goal", id, action, `A goal moved to ${target.toLowerCase()} at ${progress}% progress.`);
-    return "Goal updated.";
+    return {
+      PENDING: "Goal sent to your manager for approval.",
+      APPROVED: action === "APPROVE" ? "Goal approved." : "Progress saved.",
+      REJECTED: "Goal sent back to the employee with your note.",
+      COMPLETE: "Goal marked complete. Well done!",
+      DRAFT: "Goal saved.",
+    }[target];
   }, [`/w/${slug}/home`, `/w/${slug}/inbox`], goalReturnQuery(form));
 }
 

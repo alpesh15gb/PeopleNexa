@@ -130,7 +130,9 @@ export function WorkspaceSection({
   const people = path.startsWith(`${base}/people`);
   const hierarchy = path === `${base}/people/hierarchy`;
   const active = destinations.find(({ href }) => path === href || path.startsWith(`${href}/`));
-  const isOwnProfile = Boolean(ownEmployeeId && path === `${base}/people/${ownEmployeeId}`);
+  const isOwnProfile = Boolean(ownEmployeeId && (path === `${base}/people/${ownEmployeeId}` || path === `${base}/me`));
+  // Without a "People" destination the person may only see their own record, so skip directory links.
+  const directory = canReadPeople && destinations.some(({ href }) => href === `${base}/people`);
   const links = active && active.section !== "Workspace"
     ? [
         { label: "Dashboard", href: `${base}/home`, active: false },
@@ -140,8 +142,8 @@ export function WorkspaceSection({
     : [
         { label: "Overview", href: `${base}/home`, active: path.endsWith("/home") },
         { label: "Inbox", href: `${base}/inbox`, active: path.endsWith("/inbox") },
-        ...(canReadPeople ? [{ label: "Employee directory", href: `${base}/people`, active: people && !isOwnProfile && !hierarchy }] : []),
-        ...(canReadPeople ? [{ label: "Company hierarchy", href: `${base}/people/hierarchy`, active: hierarchy }] : []),
+        ...(directory ? [{ label: "Employee directory", href: `${base}/people`, active: people && !isOwnProfile && !hierarchy }] : []),
+        ...(directory ? [{ label: "Company hierarchy", href: `${base}/people/hierarchy`, active: hierarchy }] : []),
         ...(canReadPeople && ownEmployeeId ? [{ label: "My profile", href: `${base}/me`, active: isOwnProfile }] : []),
       ];
 
@@ -157,7 +159,7 @@ export function WorkspaceSection({
 export function WorkspaceSectionTitle({ destinations }: { destinations: WorkspaceDestination[] }) {
   const path = usePathname();
   const active = destinations.find(({ href }) => path === href || path.startsWith(`${href}/`));
-  const title = active?.icon === "people"
+  const title = active?.label === "My profile" ? "My profile" : active?.icon === "people"
     ? path === `${active.href}/hierarchy` ? "Company hierarchy" : "Employee Management"
     : active?.label ?? "Workspace";
   return (

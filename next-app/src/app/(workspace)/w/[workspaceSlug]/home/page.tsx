@@ -6,6 +6,11 @@ import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { employeeDate, employeeStatus, initials } from "@/lib/presentation";
 import { workspaceInbox } from "@/modules/inbox";
+import { weekStart } from "@/modules/workforce/calendar";
+
+function hours(minutes: number) {
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -41,9 +46,38 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
     }),
     workspaceInbox(workspace),
   ]);
+  const employeeId = workspace.membership.employeeId;
+  const monday = weekStart(today);
+  const todayDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  const tenantId = workspace.tenant.id;
+  const [lastPunch, timesheet, pendingLeave, offToday] = await Promise.all([
+    employeeId && can(workspace, "attendance", "read")
+      ? db.clockEvent.findFirst({ where: { tenantId, employeeId }, orderBy: [{ occurredAt: "desc" }, { id: "desc" }] }) : null,
+    employeeId && can(workspace, "time", "read")
+      ? db.timesheet.findFirst({ where: { tenantId, employeeId, weekStart: monday }, include: { entries: { select: { minutes: true } } } }) : null,
+    employeeId && can(workspace, "leave", "read")
+      ? db.leaveRequest.count({ where: { tenantId, employeeId, state: "PENDING" } }) : 0,
+    db.leaveSegment.findMany({
+      where: { tenantId, date: todayDate, state: "APPROVED", request: { employeeId: { not: employeeId ?? undefined } } },
+      select: { request: { select: { employeeId: true, type: { select: { name: true } } } } }, take: 50,
+    }),
+  ]);
+  // Count both approved leave for today and people whose profile is marked "On leave" (e.g. long-term absence).
+  const visibleOff = await db.employee.findMany({
+    where: { AND: [scope, { OR: [{ id: { in: offToday.map((row) => row.request.employeeId) } }, { status: "ON_LEAVE" }] }] },
+    select: { id: true, firstName: true, lastName: true, status: true },
+    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+  });
+  const leaveTypeFor = new Map(offToday.map((row) => [row.request.employeeId, row.request.type.name]));
+  const away = visibleOff.filter((person) => person.id !== employeeId).map((person) => ({
+    id: person.id, name: `${person.firstName} ${person.lastName}`, reason: leaveTypeFor.get(person.id) ?? "On leave",
+  }));
+  const weekMinutes = timesheet?.entries.reduce((sum, entry) => sum + entry.minutes, 0) ?? 0;
+  const clockedIn = lastPunch?.kind === "IN";
+  const companyWide = hasTenantGrant(workspace, "employee", "read");
   const total = statuses.reduce((count, row) => count + row._count._all, 0);
   const metrics = [
-    { label: "Total people", count: total, icon: UsersRound, tone: "teal" },
+    { label: companyWide ? "Total people" : "People in my team", count: total, icon: UsersRound, tone: "teal" },
     { label: "Active employees", count: statuses.find((row) => row.status === "ACTIVE")?._count._all ?? 0, icon: UserCheck, tone: "blue" },
     { label: "On leave", count: statuses.find((row) => row.status === "ON_LEAVE")?._count._all ?? 0, icon: CalendarDays, tone: "amber" },
     { label: "Departments", count: departments.length, icon: Building2, tone: "purple" },
@@ -59,8 +93,10 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
   const canRead = can(workspace, "employee", "read");
   const canAdd = hasTenantGrant(workspace, "employee", "write");
   const quickLinks = [
+    ...(employeeId && can(workspace, "time", "read") ? [{ title: "Log my hours", href: `${base}/time` }] : []),
+    ...(employeeId && can(workspace, "leave", "read") ? [{ title: "Apply for leave", href: `${base}/leave` }] : []),
     { title: "Inbox", href: `${base}/inbox` },
-    ...(canRead ? [{ title: "Employee directory", href: `${base}/people` }] : []),
+    ...(canRead && total > 1 ? [{ title: "Employee directory", href: `${base}/people` }] : []),
     ...(canRead && workspace.membership.employeeId ? [{ title: "My profile", href: `${base}/me` }] : []),
     ...(can(workspace, "goals", "read") ? [{ title: "Goals & OKRs", href: `${base}/goals` }] : []),
     ...(hasTenantGrant(workspace, "role", "manage") ? [{ title: "Manage roles", href: `${base}/admin/roles` }] : []),
@@ -72,8 +108,8 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
       <header className="page-header dashboard-header">
         <div>
           <p className="eyebrow">{workspace.tenant.name}</p>
-          <h1>People overview</h1>
-          <p>Welcome back, {workspace.user.name.trim().split(/\s+/)[0]}.</p>
+          <h1>Welcome back, {workspace.user.name.trim().split(/\s+/)[0]}</h1>
+          <p>{new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(today)}</p>
         </div>
         {canAdd && (
           <div className="header-actions">
@@ -91,11 +127,42 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
         </section>
       )}
 
-      {inbox.length > 0 && <section className="card dashboard-panel">
-        <div className="panel-heading"><div><h2>My actions</h2><p>Tasks and approvals in your scope</p></div><Link className="button button-secondary" href={`${base}/inbox`}>Open inbox</Link></div>
-        <ul className="activity-list">{inbox.map((item) => <li key={item.href}><Link href={item.href}>{item.label}</Link><span className="badge badge-active">{item.count}</span></li>)}</ul>
+      {employeeId && (lastPunch !== null || timesheet !== null || can(workspace, "time", "read") || can(workspace, "leave", "read")) && (
+        <section className="my-week" aria-label="My week">
+          {can(workspace, "attendance", "read") && <Link className="card my-week-card" href={`${base}/attendance`}>
+            <small>Attendance</small>
+            <strong>{clockedIn ? "Clocked in" : "Clocked out"}</strong>
+            <span>{clockedIn ? "Clock out when you finish →" : "Clock in to start your day →"}</span>
+          </Link>}
+          {can(workspace, "time", "read") && <Link className="card my-week-card" href={timesheet ? `${base}/time/${timesheet.id}` : `${base}/time`}>
+            <small>Hours this week</small>
+            <strong>{hours(weekMinutes)}</strong>
+            <span>{!timesheet ? "Start this week's timesheet →" : timesheet.state === "SUBMITTED" ? "Submitted for review" :
+              timesheet.state === "APPROVED" ? "Approved" : timesheet.state === "RETURNED" ? "Returned — needs changes →" : "Add today's hours →"}</span>
+          </Link>}
+          {can(workspace, "leave", "read") && <Link className="card my-week-card" href={`${base}/leave`}>
+            <small>Leave</small>
+            <strong>{pendingLeave ? `${pendingLeave} pending` : "Nothing pending"}</strong>
+            <span>See your balance or apply →</span>
+          </Link>}
+        </section>
+      )}
+
+      {(inbox.length > 0 || can(workspace, "leave", "approve") || can(workspace, "time", "approve")) && <section className="card dashboard-panel">
+        <div className="panel-heading"><div><h2>Needs your attention</h2><p>Approvals and tasks waiting on you</p></div><Link className="button button-secondary" href={`${base}/inbox`}>Open inbox</Link></div>
+        {inbox.length ? <ul className="activity-list">{inbox.map((item) => <li key={item.href}><Link href={item.href}>{item.label}</Link><span className="badge badge-on-leave">{item.count}</span></li>)}</ul>
+          : <p className="muted">You&apos;re all caught up. Nothing is waiting for your approval.</p>}
       </section>}
 
+      {total > 1 && <section className="card dashboard-panel">
+        <div className="panel-heading"><div><h2>Who&apos;s off today</h2><p>{companyWide ? "Across the company" : "In your team"}</p></div></div>
+        {away.length ? <ul className="activity-list">{away.map((person) => <li key={person.id}>
+          <Link href={`${base}/people/${person.id}`}>{person.name}</Link><span className="badge badge-on-leave">{person.reason}</span>
+        </li>)}</ul> : <p className="muted">Everyone is in today.</p>}
+      </section>}
+
+      {total > 1 && <h2 className="dashboard-section-title">{companyWide ? "Company overview" : "My team"}</h2>}
+      {total > 1 && <>
       <section className="metric-grid" aria-label="Workforce metrics">
         {metrics.map(({ label, count, icon: Icon, tone }) => (
           <article className="card metric-card" key={label}>
@@ -171,6 +238,7 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
           </div>
         ) : <p className="panel-empty">No employee records are visible in this workspace.</p>}
       </section>
+      </>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { slots } from "@/modules/workforce/roster-time";
 
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
@@ -11,7 +12,7 @@ import { moduleEmployeeWhere } from "@/lib/module-access";
 
 export type TalentResource = "recruiting" | "onboarding" | "training" | "goals" | "performance" | "pulse" | "career";
 export type TalentTransaction = Prisma.TransactionClient;
-export type TalentPerson = { id: string; firstName: string; lastName: string; managerId: string | null };
+export type TalentPerson = { id: string; firstName: string; lastName: string; managerId: string | null; status?: string };
 
 class TalentInputError extends Error {}
 
@@ -56,11 +57,12 @@ export function day(form: FormData, name: string) {
   return date;
 }
 
-export function instant(form: FormData, name: string) {
+/** Reads a date-and-time field entered as local time in the workspace time zone. */
+export function instant(form: FormData, name: string, timeZone = "UTC") {
   const value = field(form, name, 16);
   ensure(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value), `Enter a valid ${name}.`);
-  const date = new Date(`${value}Z`);
-  ensure(Number.isFinite(date.getTime()) && date.toISOString().slice(0, 16) === value, `Enter a valid ${name}.`);
+  const date = slots(value, timeZone)[0];
+  ensure(date, `Enter a valid ${name}. A clock change can skip some times.`);
   return date;
 }
 
@@ -80,13 +82,13 @@ export async function talentContext(slug: string, resource: TalentResource) {
   return { workspace, tenantId: workspace.tenant.id, manager: hasTenantGrant(workspace, resource, "manage") };
 }
 
-const staffSelect = { id: true, firstName: true, lastName: true, managerId: true } as const;
+const staffSelect = { id: true, firstName: true, lastName: true, managerId: true, status: true } as const;
 
 export function peopleFor(workspace: WorkspaceContext, resource: TalentResource, action = "read") {
   return db.employee.findMany({
     where: moduleEmployeeWhere(workspace, resource, action),
     select: staffSelect,
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
   });
 }
 

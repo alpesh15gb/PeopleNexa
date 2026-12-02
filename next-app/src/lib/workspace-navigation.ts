@@ -36,19 +36,33 @@ const groups: [section: string, items: Module[]][] = [
   ]],
 ];
 
+/** True when the person's role lets them read only their own employee record (no colleague directory). */
+export function seesOnlyOwnRecord(workspace: WorkspaceContext) {
+  return Boolean(workspace.membership.employeeId) && workspace.membership.role.grants
+    .filter((grant) => grant.resource === "employee" && grant.action === "read")
+    .every((grant) => grant.scope === "SELF");
+}
+
 export function workspaceDestinations(workspace: WorkspaceContext): WorkspaceDestination[] {
   const base = `/w/${workspace.tenant.slug}`;
   const entries: WorkspaceDestination[] = [
     { label: "Dashboard", href: `${base}/home`, icon: "dashboard", section: "Workspace" },
     { label: "Inbox", href: `${base}/inbox`, icon: "inbox", section: "Workspace" },
   ];
-  if (can(workspace, "employee", "read")) entries.push({ label: "People", href: `${base}/people`, icon: "people", section: "Workspace" });
+  if (can(workspace, "employee", "read")) {
+    // People who may only see their own record get a direct "My profile" link instead of a one-person directory.
+    entries.push(seesOnlyOwnRecord(workspace)
+      ? { label: "My profile", href: `${base}/people/${workspace.membership.employeeId}`, icon: "people", section: "Workspace" }
+      : { label: "People", href: `${base}/people`, icon: "people", section: "Workspace" });
+  }
   for (const [section, items] of groups) {
     for (const [label, path, icon, resource] of items) {
       const allowed = section === "Administration" || section === "Finance"
         ? hasTenantGrant(workspace, resource, resource === "audit" ? "read" : "manage")
         : can(workspace, resource, "read");
-      if (allowed) entries.push({ label, href: `${base}/${path}`, icon, section });
+      // People who only fill in forms see "Forms"; the builder name is for those who design them.
+      const shown = resource === "apps" && !hasTenantGrant(workspace, "apps", "manage") ? "Forms" : label;
+      if (allowed) entries.push({ label: shown, href: `${base}/${path}`, icon, section });
     }
   }
   return entries;
