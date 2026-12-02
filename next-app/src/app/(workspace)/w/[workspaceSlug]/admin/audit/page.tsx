@@ -6,6 +6,7 @@ import type { ModuleQuery } from "@/components/module-ui";
 import { hasTenantGrant } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { formatInstant, workspaceTimeZone } from "@/lib/time-zone";
 import { parseDay, plusDays } from "@/modules/workforce/calendar";
 
 export const metadata: Metadata = { title: "Audit log" };
@@ -20,6 +21,7 @@ const pageSize = 50;
 export default async function Audit({ params, searchParams }: { params: Promise<{ workspaceSlug: string }>; searchParams: ModuleQuery }) {
   const [{ workspaceSlug }, query] = await Promise.all([params, searchParams]);
   const workspace = await requireWorkspace(workspaceSlug);
+  const zone = await workspaceTimeZone(workspace.tenant.id);
   if (!hasTenantGrant(workspace, "audit", "read")) notFound();
 
   const value = (name: string, limit: number) => typeof query[name] === "string" ? query[name].trim().slice(0, limit) : "";
@@ -82,13 +84,13 @@ export default async function Audit({ params, searchParams }: { params: Promise<
         {events.length ? (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th scope="col">Change</th><th scope="col">Actor</th><th scope="col">Date and time (UTC)</th></tr></thead>
+              <thead><tr><th scope="col">Change</th><th scope="col">Actor</th><th scope="col">Date and time</th></tr></thead>
               <tbody>
                 {events.map((event) => (
                   <tr key={event.id}>
-                    <td><strong>{event.summary}</strong><br /><small>{event.entityType} · {event.action}</small></td>
+                    <td><strong>{event.summary}</strong><br /><small>{auditArea(event.entityType)}</small></td>
                     <td>{event.actor?.name ?? "System"}</td>
-                    <td><time dateTime={event.createdAt.toISOString()}>{auditDate.format(event.createdAt)}</time></td>
+                    <td><time dateTime={event.createdAt.toISOString()}>{formatInstant(event.createdAt, zone)}</time></td>
                   </tr>
                 ))}
               </tbody>
@@ -105,4 +107,13 @@ export default async function Audit({ params, searchParams }: { params: Promise<
       </section>
     </div>
   );
+}
+
+const areas: Record<string, string> = {
+  Timesheet: "Time Tracking", WorkProject: "Time Tracking", RosterShift: "Roster", AttendanceSheet: "Attendance", ClockEvent: "Attendance",
+  LeaveRequest: "Leave", LeaveType: "Leave", employee: "People", Employee: "People", Membership: "Access", Invitation: "Invitations",
+};
+
+function auditArea(entityType: string) {
+  return areas[entityType] ?? entityType.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (letter) => letter.toUpperCase());
 }

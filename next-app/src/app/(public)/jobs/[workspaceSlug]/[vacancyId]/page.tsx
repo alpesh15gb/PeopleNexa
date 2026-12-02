@@ -38,7 +38,7 @@ export default async function Posting({ params, searchParams }: { params: Promis
               <Input name="first name" label="First name" maxLength={80} />
               <Input name="last name" label="Last name" maxLength={80} />
               <Input name="email" label="Email" type="email" maxLength={254} />
-              <Textbox name="application note" label="Application note" required={false} />
+              <Textbox name="application note" label="Anything else you'd like to add? (optional)" required={false} />
               {readLines(job.applicationQuestions).map((question, index) => <Textbox key={index} name={`answer ${index + 1}`} label={question} maxLength={1200} />)}
             </div>
             <div hidden><input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" /></div>

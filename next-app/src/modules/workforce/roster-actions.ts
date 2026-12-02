@@ -2,7 +2,8 @@
 
 import type { RosterState } from "@prisma/client";
 import type { WorkspaceContext } from "@/lib/access";
-import { audit, bounded, canManage, check, field, numeric, parseDay, periodStart, plusDays, recordId, requiredPerson, runCommand, type FormResult, type Tx } from "./common";
+import { parseClock } from "./clock";
+import { audit, bounded, canManage, check, field, isoDate, numeric, parseDay, periodStart, plusDays, recordId, requiredPerson, runCommand, type FormResult, type Tx } from "./common";
 import { dayBoundary, localDate, slots } from "./roster-time";
 
 const blocking: RosterState[] = ["DRAFT", "PUBLISHED"];
@@ -28,8 +29,22 @@ async function ensureAvailable(tx: Tx, tenantId: string, employeeId: string, sta
   check(!leave, "The employee has approved leave during this shift.");
 }
 
-function scheduleInstant(form: FormData, fieldName: string, timeZone: string) {
-  const possibilities = slots(field(form, fieldName), timeZone);
+/** A shift is entered as one date plus start and finish times; a finish at or before the start ends the next day. */
+function shiftClock(form: FormData) {
+  const day = parseDay(field(form, "shiftDate"));
+  check(day, "Choose the date the shift starts.");
+  const start = field(form, "startTime");
+  const end = field(form, "endTime");
+  const from = parseClock(start);
+  const to = parseClock(end);
+  check(from !== null && to !== null, "Enter a start and finish time, for example 09:00 and 18:00.");
+  check(from !== to, "The finish time must be different from the start time.");
+  const endDay = to < from ? plusDays(day, 1) : day;
+  return { startAt: `${isoDate(day)}T${start}`, endAt: `${isoDate(endDay)}T${end}` };
+}
+
+function scheduleInstant(form: FormData, fieldName: string, timeZone: string, value: string) {
+  const possibilities = slots(value, timeZone);
   check(possibilities.length, "Choose a valid local start and end time. A clock change can skip some times.");
   return field(form, `${fieldName}Occurrence`) === "later" ? possibilities[possibilities.length - 1] : possibilities[0];
 }
@@ -43,11 +58,12 @@ export async function createShift(slug: string, _state: FormResult, form: FormDa
     const active = await tx.employee.findFirst({ where: { tenantId, id: employeeId, status: { not: "INACTIVE" } }, select: { id: true } });
     check(active, "Choose an active employee.");
     const timeZone = await workspaceZone(tx, context);
-    const startAt = scheduleInstant(form, "startAt", timeZone);
-    const endAt = scheduleInstant(form, "endAt", timeZone);
+    const clock = shiftClock(form);
+    const startAt = scheduleInstant(form, "startAt", timeZone, clock.startAt);
+    const endAt = scheduleInstant(form, "endAt", timeZone, clock.endAt);
     const duration = Math.floor((endAt.getTime() - startAt.getTime()) / 60_000);
     const breakMinutes = numeric(form, "breakMinutes", "break minutes", 0, 720);
-    check(duration > breakMinutes && duration <= 1440, "End time must follow the start and allow work after the break. A shift may last at most 24 hours.");
+    check(duration > breakMinutes && duration <= 1440, "The break is longer than the shift. Shorten the break or change the times.");
     await ensureAvailable(tx, tenantId, employeeId, startAt, endAt, timeZone);
     const shift = await tx.rosterShift.create({ data: {
       tenantId, employeeId, timeZone, startAt, endAt, breakMinutes,

@@ -1,3 +1,4 @@
+import { formatInstant } from "@/lib/time-zone";
 import type { Goal, Prisma } from "@prisma/client";
 import Link from "next/link";
 import { employeeDate } from "@/lib/presentation";
@@ -32,9 +33,10 @@ const activityNames: Record<string, string> = {
   EDIT_KEY_RESULT: "Key result definition edited", ADD_KEY_RESULT: "Key result added", REMOVE_KEY_RESULT: "Key result removed",
 };
 
-export function GoalActivity({ update, actor }: {
+export function GoalActivity({ update, actor, timeZone = "UTC" }: {
   update: { action: string; createdAt: Date; progress: number; note: string; outcome: Goal["outcome"]; effectiveDate: Date | null };
   actor?: string;
+  timeZone?: string;
 }) {
   return <li>
     <span>
@@ -43,7 +45,7 @@ export function GoalActivity({ update, actor }: {
       {update.effectiveDate && <> · {employeeDate(update.effectiveDate)}</>}
       {update.note && <span className={styles.activityNote}>{update.note}</span>}
     </span>
-    <small>{actor ?? "Former workspace member"} · {utcTime.format(update.createdAt)} UTC</small>
+    <small>{actor ?? "Former workspace member"} · {formatInstant(update.createdAt, timeZone)}</small>
   </li>;
 }
 
@@ -59,12 +61,12 @@ function ActionFields({ goal, action, filters }: { goal: GoalCardRecord; action:
 export function DraftFields({ goal, parents, periods }: { goal?: Goal; parents: Choice[]; periods: Choice[] }) {
   return <>
     <div className="form-grid">
-      <Input name="goal name" label={goal ? "Goal name" : "Name or template default"} value={goal?.title} required={!!goal} />
+      <Input name="goal name" label={goal ? "Goal name" : "Goal name (blank = use the chosen template)"} value={goal?.title} required={!!goal} />
       <Input name="due date" label="Due date" type="date" value={goal?.dueDate.toISOString().slice(0, 10)} />
-      <Input name="weight" label={goal ? "Weight (%)" : "Weight (%) or template default"} type="number" min={1} max={100} value={goal?.weight} required={!!goal} />
+      <Input name="weight" label={goal ? "Weight (%)" : "Weight % — how much it counts (optional)"} type="number" min={1} max={100} value={goal?.weight} required={!!goal} />
       <Select name="goal period" label="Planning period" values={periods} required={false} placeholder="No planning period" value={goal?.periodId ?? undefined} />
       <Select name="parent goal" label="Align with" values={parents} required={false} placeholder="No alignment" value={goal?.parentId ?? undefined} />
-      <Textbox name="details" label={goal ? "Goal details" : "Goal details or template default"} maxLength={1500} value={goal?.description} required={!!goal} />
+      <Textbox name="details" label={goal ? "Goal details" : "Details (optional)"} maxLength={1500} value={goal?.description} required={!!goal} />
     </div>
     <label className={styles.checkOption}>
       <input type="checkbox" name="share for alignment" defaultChecked={goal?.alignable} />
@@ -73,7 +75,8 @@ export function DraftFields({ goal, parents, periods }: { goal?: Goal; parents: 
   </>;
 }
 
-export function GoalCard({ slug, goal, employeeName, parentTitle, parents, periods, actors, filters, ownerActions, review, today }: {
+export function GoalCard({ slug, goal, employeeName, parentTitle, parents, periods, actors, filters, ownerActions, review, today, timeZone = "UTC" }: {
+  timeZone?: string;
   slug: string;
   goal: GoalCardRecord;
   employeeName: string;
@@ -110,7 +113,7 @@ export function GoalCard({ slug, goal, employeeName, parentTitle, parents, perio
     <GoalProgress label={goal.isObjective ? "Objective attainment" : "Goal attainment"} value={goal.progress} />
     {goal.updates.length > 0 && <details className={styles.disclosure}>
       <summary>Recent activity</summary>
-      <ul className="activity-list">{goal.updates.map((update) => <GoalActivity key={update.id} update={update} actor={actors.get(update.actorId)} />)}</ul>
+      <ul className="activity-list">{goal.updates.map((update) => <GoalActivity key={update.id} update={update} actor={actors.get(update.actorId)} timeZone={timeZone} />)}</ul>
     </details>}
     <Link className={styles.historyLink} href={historyPath}>View full history</Link>
     {draft && <details className={styles.disclosure}>
@@ -122,7 +125,7 @@ export function GoalCard({ slug, goal, employeeName, parentTitle, parents, perio
       </form>
     </details>}
     {goal.isObjective && <KeyResults slug={slug} goalId={goal.id} results={goal.keyResults}
-      editable={draft} checkIn={active} filters={filters} actorNames={actors} />}
+      editable={draft} checkIn={active} filters={filters} actorNames={actors} timeZone={timeZone} />}
     {draft && (!goal.isObjective || goal.keyResults.length > 0) && <form className="form-actions" action={action}>
       <ActionFields goal={goal} action="SUBMIT" filters={filters} />
       <Button secondary>Submit for review</Button>

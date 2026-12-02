@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import {
-  canManage, canSubmit, displayDay, displayMinutes, getModule, isoDate, parseDay, personName, plusDays, readStaff, weekStart,
+  canManage, canSubmit, displayDay, displayMinutes, getModule, isoDate, parseDay, personName, plusDays, readStaff, weekRangeLabel, weekStart,
 } from "@/modules/workforce/common";
 import { WorkforceForm } from "@/modules/workforce/form";
 import { createTimesheet } from "@/modules/workforce/time-actions";
@@ -84,7 +84,7 @@ export default async function TimesheetsPage({ params, searchParams }: {
 
   return <div className="page-stack">
     <WorkforceHeader area="Workforce" title={review ? teamLabel : "Timesheets"}
-      description={review ? "Find team timesheets and see where each one stands." : "Record your working time for the week, then submit it for review."}
+      description={review ? "Find team timesheets and see where each one stands." : "Record the hours you work each day (for example 9 AM – 6 PM), then submit each week for review."}
       links={links} />
     {myEmployeeId && canSeeTeam && <nav className="card profile-tabs" aria-label="Timesheet views">
       <Link href={path} aria-current={!review ? "page" : undefined}>My timesheets</Link>
@@ -92,7 +92,7 @@ export default async function TimesheetsPage({ params, searchParams }: {
     </nav>}
     {decision && <p className="form-success" role="status">{decision}</p>}
     {!review && <Panel title="This week">
-      <p>{displayDay(monday)} – {displayDay(plusDays(monday, 6))}</p>
+      <p>{weekRangeLabel(monday)}</p>
       {current ? <>
         <p><Status state={current.state} /></p>
         <div className="form-actions">
@@ -125,17 +125,17 @@ export default async function TimesheetsPage({ params, searchParams }: {
         <button className="button button-secondary">Apply filters</button>
       </form>}
       {sheets.length ? <div className="table-wrap"><table className="data-table">
-        <thead><tr>{review && <th scope="col">Employee</th>}<th scope="col">Week starting</th><th scope="col">Recorded time</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+        <thead><tr>{review && <th scope="col">Employee</th>}<th scope="col">Week</th><th scope="col">Recorded time</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>{sheets.map((sheet) => {
           const label = review && canDecide && sheet.state === "SUBMITTED" ? "Review timesheet" : "Open timesheet";
           const person = personName(byId.get(sheet.employeeId));
-          const week = displayDay(sheet.weekStart);
+          const week = weekRangeLabel(sheet.weekStart);
           return <tr key={sheet.id}>
             {review && <td>{person}</td>}<td>{week}</td>
             <td>{displayMinutes(sheet.entries.reduce((sum, row) => sum + row.minutes, 0))}</td>
             <td><Status state={sheet.state} /></td>
             <td><Link href={`${path}/${sheet.id}${listQuery ? `?${listQuery}` : ""}`}>
-              {label}<span className="sr-only"> for {review ? `${person}, ` : ""}week starting {week}</span>
+              {label}<span className="sr-only"> for {review ? `${person}, ` : ""}week of {week}</span>
             </Link></td>
           </tr>;
         })}</tbody>

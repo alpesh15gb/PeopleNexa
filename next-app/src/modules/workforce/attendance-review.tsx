@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { WorkspaceContext } from "@/lib/access";
 import { db } from "@/lib/db";
+import { formatInstant, workspaceTimeZone } from "@/lib/time-zone";
 import { decideQueuedAttendance } from "./attendance-actions";
 import { displayDay, displayInstant, displayMinutes, personName, plusDays } from "./common";
 import { WorkforceForm } from "./form";
@@ -14,6 +15,7 @@ function weekRange(start: Date) {
 
 export async function AttendanceReviewQueue({ context, query }: { context: WorkspaceContext; query: ReviewSearch }) {
   const { slug, id: tenantId } = context.tenant;
+  const zone = await workspaceTimeZone(tenantId);
   const path = `/w/${slug}/attendance`;
   const staff = await workforceReviewStaff(context, "attendance");
   const staffById = new Map(staff.map((person) => [person.id, person]));
@@ -37,12 +39,12 @@ export async function AttendanceReviewQueue({ context, query }: { context: Works
         links={[{ label: "Back to attendance queue", href: reviewQueueHref(path, page) }, inboxLink]} />
       {sheet && version ? <Panel title={personName(staffById.get(sheet.employeeId))}>
         <p>{weekRange(sheet.weekStart)} · <strong>{displayMinutes(sheet.totalMinutes)}</strong> recorded</p>
-        <p className="muted">Submitted {displayInstant(sheet.submittedAt)} UTC</p>
+        <p className="muted">Submitted {formatInstant(sheet.submittedAt, zone)}</p>
         {corrections.length > 0 && <>
           <h3>Adjustments</h3>
           <ul className="activity-list">{corrections.map((correction) => <li key={correction.id}>
             <span>{correction.minutes > 0 ? "+" : ""}{correction.minutes} min · {correction.reason}</span>
-            <small>{displayInstant(correction.createdAt)} UTC</small>
+            <small>{formatInstant(correction.createdAt, zone)}</small>
           </li>)}</ul>
         </>}
         {canApprove ? <WorkforceForm action={decideQueuedAttendance.bind(null, slug, sheet.id, "approve", version, page)} submit="Approve attendance" />

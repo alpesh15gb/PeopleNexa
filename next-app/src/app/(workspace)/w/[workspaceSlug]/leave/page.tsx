@@ -42,11 +42,13 @@ export default async function LeavePage({ params, searchParams }: {
   const otherStaff = staff.filter((person) => person.id !== self);
   const canApply = canSubmit(context, "leave");
   const reviewsTeam = staff.some((person) => canReview(context, "leave", person));
+  const waiting = (request: (typeof requests)[number]) => request.state === "PENDING" && canReview(context, "leave", staffById.get(request.employeeId));
+  const waitingCount = requests.filter(waiting).length;
   const typeField = <Field label="Leave type"><select name="typeId" required defaultValue=""><option value="" disabled>Choose a leave type</option>
     {types.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>;
   const dates = <><Field label="First day"><input type="date" name="startDate" required /></Field>
     <Field label="Last day"><input type="date" name="endDate" required /></Field>
-    <Field label="Duration"><select name="duration"><option value="FULL">Full working days</option><option value="HALF">Half day</option></select></Field>
+    <Field label="Duration"><select name="duration"><option value="FULL">Full day(s)</option><option value="HALF">Half day (first and last day must match)</option></select></Field>
     <Field label="Comment"><textarea name="comment" rows={2} maxLength={1000} /></Field></>;
   return (
     <div className="page-stack">
@@ -84,11 +86,11 @@ export default async function LeavePage({ params, searchParams }: {
         </Panel>
       )}
       <section className="card" aria-labelledby="leave-list">
-        <div className="section-heading"><h2 id="leave-list">Request history</h2></div>
+        <div className="section-heading"><h2 id="leave-list">{waitingCount ? `Leave requests · ${waitingCount} waiting for your approval` : "Leave requests"}</h2></div>
         {requests.length === 0 ? <Empty>No leave requests in your scope.</Empty> : (
           <div className="table-wrap"><table className="data-table">
             <thead><tr><th scope="col">Employee and type</th><th scope="col">Dates</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
-            <tbody>{requests.map((request) => {
+            <tbody>{[...requests].sort((a, b) => Number(waiting(b)) - Number(waiting(a))).map((request) => {
               const employee = staffById.get(request.employeeId);
               const review = canReview(context, "leave", employee);
               const mixed = request.state === "APPROVED" && request.segments.some((segment) => segment.state === "REJECTED");
@@ -98,8 +100,20 @@ export default async function LeavePage({ params, searchParams }: {
                 <td>{displayDay(request.startDate)}{request.endDate.getTime() !== request.startDate.getTime() ? ` – ${displayDay(request.endDate)}` : ""}<br />
                   <small>{days(request.segments.reduce((sum, segment) => sum + segment.minutes, 0))} requested</small></td>
                 <td><Status state={mixed ? "MIXED" : request.state} /></td>
-                <td><details><summary>View details</summary>
-                  {request.comment && <p>{request.comment}</p>}{request.decision && <p>Decision note: {request.decision}</p>}
+                <td className="leave-actions">
+                  {review && request.state === "PENDING" && <div className="leave-decision">
+                    <WorkforceForm action={decideLeave.bind(null, slug, request.id, "APPROVED", null)}
+                      submit={request.segments.filter((segment) => segment.state === "PENDING").length > 1 ? "Approve all days" : "Approve"} compact />
+                    <details><summary>Reject…</summary>
+                      <WorkforceForm action={decideLeave.bind(null, slug, request.id, "REJECTED", null)} submit="Reject request" compact>
+                        <Field label="Reason for the employee"><input name="decision" maxLength={1000} /></Field>
+                      </WorkforceForm>
+                    </details>
+                  </div>}
+                  {self === request.employeeId && request.state === "PENDING" && !review &&
+                    <WorkforceForm action={decideLeave.bind(null, slug, request.id, "CANCELLED", null)} submit="Cancel request" compact />}
+                  <details><summary>{review && request.state === "PENDING" && request.segments.length > 1 ? "Decide day by day" : "Details"}</summary>
+                  {request.comment && <p>Employee comment: {request.comment}</p>}{request.decision && <p>Decision note: {request.decision}</p>}
                   {request.segments.length > 0 && <ul className="activity-list">{request.segments.map((segment) => (
                     <li key={segment.id}><span>{displayDay(segment.date)} · {days(segment.minutes)}</span><Status state={segment.state} />
                       {review && segment.state === "PENDING" && request.segments.length > 1 && <>
@@ -108,13 +122,8 @@ export default async function LeavePage({ params, searchParams }: {
                       </>}
                     </li>
                   ))}</ul>}
-                  {review && request.state === "PENDING" && <>
-                    <WorkforceForm action={decideLeave.bind(null, slug, request.id, "APPROVED", null)} submit="Approve pending dates" compact />
-                    <WorkforceForm action={decideLeave.bind(null, slug, request.id, "REJECTED", null)} submit="Reject pending dates" compact>
-                      <Field label="Decision note"><input name="decision" maxLength={1000} /></Field>
-                    </WorkforceForm>
-                  </>}
-                  {cancellable && <WorkforceForm action={decideLeave.bind(null, slug, request.id, "CANCELLED", null)} submit="Cancel request" compact />}
+                  {cancellable && !(self === request.employeeId && request.state === "PENDING" && !review) &&
+                    <WorkforceForm action={decideLeave.bind(null, slug, request.id, "CANCELLED", null)} submit={request.state === "APPROVED" ? "Cancel approved leave" : "Cancel request"} compact />}
                 </details></td>
               </tr>;
             })}</tbody>

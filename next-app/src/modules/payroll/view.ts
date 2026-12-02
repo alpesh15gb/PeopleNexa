@@ -63,12 +63,25 @@ export async function getPayrollPage(slug: string, query: { month?: string; bran
     }), { grossPaise: 0, deductionsPaise: 0, netPaise: 0 })
     : null;
 
+  // Approved timesheet hours for the month, shown beside clocked time so reviewers can reconcile the two.
+  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const { firstDay, nextMonth } = payrollMonthBounds(month);
+  const timesheetEntries = pageRows.length ? await db.timeEntry.findMany({
+    where: { tenantId, date: { gte: firstDay, lt: nextMonth }, timesheet: { state: "APPROVED", employeeId: { in: pageRows.map((row) => row.employeeId) } } },
+    select: { minutes: true, timesheet: { select: { employeeId: true } } },
+  }) : [];
+  const timesheetMinutes = new Map<string, number>();
+  for (const entry of timesheetEntries) {
+    timesheetMinutes.set(entry.timesheet.employeeId, (timesheetMinutes.get(entry.timesheet.employeeId) ?? 0) + entry.minutes);
+  }
+
   return {
     month, monthClosed, defaultMonth, currentMonth, invalidMonth, archived, months: months.map((item) => item.month), branches, departments, branch, department, attention,
     page, pages, total,
     period: period && {
       id: period.id, version: period.version, lockedAt: period.lockedAt, nativeGeneratedAt: period.nativeGeneratedAt,
-      rows: filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((row) => ({
+      rows: pageRows.map((row) => ({
+        timesheetMinutes: timesheetMinutes.get(row.employeeId) ?? 0,
         id: row.id, employeeId: row.employeeId, employeeName: row.employeeName, employeeNumber: row.employeeNumber,
         branch: row.branch, department: row.department, included: row.included, workedMinutes: row.workedMinutes,
         reviewedWorkedMinutes: row.reviewedWorkedMinutes, approvedLeaveMinutes: row.approvedLeaveMinutes, overtimeMinutes: row.overtimeMinutes,

@@ -6,6 +6,7 @@ import { can, employeeWhere, hasTenantGrant } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { moduleEmployeeWhere } from "@/lib/module-access";
+import { seesOnlyOwnRecord } from "@/lib/workspace-navigation";
 import { invitationDeliveryLabel, invitationStatus } from "@/modules/identity/invitation-copy";
 import { normalizeEmail } from "@/modules/identity/validation";
 import { employeeDate, employeeProfile, employmentTypeNames, isRecordId, statusNames } from "@/modules/people/employee";
@@ -63,7 +64,7 @@ export default async function ProfilePage({
       ? db.employee.findMany({
           where: { AND: [scope, { managerId: person.id }] },
           select: { id: true, firstName: true, lastName: true, jobTitle: true },
-          orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
+          orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }],
         })
       : [],
     tab === "contact"
@@ -103,16 +104,22 @@ export default async function ProfilePage({
   const adminPath = `/w/${context.tenant.slug}/admin`;
   const hasWorkEmail = Boolean(normalizeEmail(person.workEmail ?? ""));
   const now = new Date();
+  const ownRecord = person.id === context.membership.employeeId;
+  const selfOnly = seesOnlyOwnRecord(context);
+  // Everyone may see who their own manager is, even when they can't browse that person's record.
+  const ownManager = !manager && ownRecord && person.managerId && tab !== "contact"
+    ? await db.employee.findFirst({ where: { tenantId: context.tenant.id, id: person.managerId }, select: { firstName: true, lastName: true } })
+    : null;
   const managerLink = manager
     ? <Link href={employeeHref(`${directoryPath}/${manager.id}`, directory)}>{manager.firstName} {manager.lastName}</Link>
-    : person.managerId ? "Restricted" : "Unassigned";
+    : ownManager ? `${ownManager.firstName} ${ownManager.lastName}` : person.managerId ? "Restricted" : "Unassigned";
 
   return (
     <div className="page-stack">
       <header className="page-header">
         <div>
-          <Link className="breadcrumb" href={directoryHref(directoryPath, directory)}>Employees</Link>
-          <h1>Employee profile</h1>
+          {!selfOnly && <Link className="breadcrumb" href={directoryHref(directoryPath, directory)}>Employees</Link>}
+          <h1>{ownRecord ? "My profile" : "Employee profile"}</h1>
         </div>
         {editable && (
           <Link className="button button-primary" href={employeeHref(`${recordPath}/edit`, directory, tab)}>
@@ -149,7 +156,7 @@ export default async function ProfilePage({
             </Link>
           ))}
           {goalsAccess && <Link href={`/w/${context.tenant.slug}/goals?employee=${goalsAccess.id}`}>Goals & OKRs</Link>}
-          <Link href={`${directoryPath}/hierarchy?person=${person.id}${person.status === "INACTIVE" ? "&inactive=1" : ""}`}>Company hierarchy</Link>
+          {!selfOnly && <Link href={`${directoryPath}/hierarchy?person=${person.id}${person.status === "INACTIVE" ? "&inactive=1" : ""}`}>Company hierarchy</Link>}
         </nav>
       </section>
 

@@ -56,16 +56,18 @@ export async function formAction(
   slug: string,
   resource: string,
   route: string,
-  operation: (workspace: WorkspaceContext) => Promise<void>,
+  operation: (workspace: WorkspaceContext) => Promise<void | string>,
 ) {
   const workspace = await servicePage(slug, resource);
   const path = `/w/${workspace.tenant.slug}/${route}`;
+  let outcome: void | string;
   try {
-    await operation(workspace);
+    outcome = await operation(workspace);
   } catch (error) {
     if (error instanceof FormError) redirect(`${path}?error=${encodeURIComponent(error.message)}`);
     throw error;
   }
   revalidatePath(path);
-  redirect(`${path}?saved=1`);
+  // An operation may name its outcome so the page can show a specific confirmation.
+  redirect(`${path}?saved=${encodeURIComponent(outcome || "1")}`);
 }

@@ -4,10 +4,13 @@ import type { PeriodState } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { moduleEmployeeWhere } from "@/lib/module-access";
 import {
-  audit, bounded, canManage, canReview, check, dayField, field, isUuid, ownEmployee,
+  audit, bounded, canManage, canReview, check, dayField, displayMinutes, field, isUuid, ownEmployee, parseDay,
   plusDays, recordId, requiredPerson, runCommand, weekStart, type FormResult, type Tx,
 } from "./common";
-import { currentWorkDate, timeEntryFields, timeEntryMinutes, timeEntryRevision, type TimeEntryFormResult } from "./timesheet-entries";
+import { formatClock, parseClock, spanMinutes } from "./clock";
+import { currentWorkDate, timeEntryFields, timeEntryMinutes, timeEntryRevision, timeEntryWindow, type TimeEntryFormResult } from "./timesheet-entries";
+
+const weekDayLabel = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 import { timesheetListHref, type TimesheetFilters } from "./timesheet-queue";
 
 async function timesheetToday(tx: Tx, tenantId: string) {
@@ -52,33 +55,70 @@ async function saveTimeEntry(slug: string, sheetId: string, previous: TimeEntryF
       check(existing && timeEntryRevision(existing) === edit.revision, "This entry changed. Reload the page before editing it.");
     }
 
-    const date = dayField(form, "date", "work date");
+    // One or more ticked days (several only when adding, so one window can be applied to a whole week).
+    const rawDates = [...new Set(form.getAll("date").filter((value): value is string => typeof value === "string" && value.length > 0))];
+    check(rawDates.length > 0, "Tick at least one day.");
+    check(!existing || rawDates.length === 1, "Choose one day for this entry.");
+    check(rawDates.length <= 7, "Choose days within this timesheet.");
+    const dates = rawDates.map((value) => parseDay(value)).filter((value): value is Date => Boolean(value)).sort((a, b) => a.getTime() - b.getTime());
+    check(dates.length === rawDates.length, "Choose a valid work date.");
     const today = await timesheetToday(tx, tenantId);
-    check(date >= sheet.weekStart && date < plusDays(sheet.weekStart, 7) &&
-      (date <= today || date.getTime() === existing?.date.getTime()), "Choose a current or past date within this timesheet.");
+    for (const date of dates) {
+      check(date >= sheet.weekStart && date < plusDays(sheet.weekStart, 7) &&
+        (date <= today || date.getTime() === existing?.date.getTime()), "Choose a current or past date within this timesheet.");
+    }
     const projectId = field(form, "projectId") ? recordId(form, "projectId") : null;
     if (projectId && projectId !== existing?.projectId) {
       const project = await tx.workProject.findFirst({ where: { tenantId, id: projectId, active: true }, select: { id: true } });
-      check(project, "Choose an active project or a common activity.");
+      check(project, "Choose an active project or General work.");
     }
-    const activity = bounded(form, "activity", "an activity", 120);
+    const window = timeEntryWindow(form);
+    check(window !== null, "Enter a start and finish time (for example 09:00 and 18:00) with a break shorter than the working time.");
+    const activity = bounded(form, "activity", "an activity", 120, Boolean(!window)) || "General work";
     const comment = bounded(form, "comment", "a comment", 1000, false);
-    const minutes = timeEntryMinutes(form);
+    const minutes = window ? window.minutes : timeEntryMinutes(form);
     check(minutes !== null, "Enter between 1 minute and 24 hours. The minutes field accepts 0–59.");
-    const previous = await tx.timeEntry.findMany({
-      where: { tenantId, timesheetId: sheetId, date, ...(existing ? { id: { not: existing.id } } : {}) },
-      select: { minutes: true, projectId: true, activity: true },
+
+    const others = await tx.timeEntry.findMany({
+      where: { tenantId, timesheetId: sheetId, ...(existing ? { id: { not: existing.id } } : {}) },
+      select: { date: true, minutes: true, projectId: true, activity: true, startTime: true, endTime: true },
     });
-    check(!previous.some((entry) => entry.projectId === projectId && entry.activity.toLowerCase() === activity.toLowerCase()),
-      "This activity is already recorded for the selected day and project. Edit the existing entry to change its hours.");
-    check(previous.reduce((sum, entry) => sum + entry.minutes, 0) + minutes <= 1440, "One day cannot contain more than 24 hours.");
-    const content = { date, projectId, activity, comment, minutes };
+    // Compare working windows on one timeline (minutes from the start of the week) so overnight work is handled.
+    const offset = (date: Date) => Math.round((date.getTime() - sheet.weekStart.getTime()) / 60_000);
+    const windows = others.flatMap((entry) => {
+      const from = entry.startTime ? parseClock(entry.startTime) : null;
+      const to = entry.endTime ? parseClock(entry.endTime) : null;
+      return from === null || to === null ? [] : [{ from: offset(entry.date) + from, to: offset(entry.date) + from + spanMinutes(from, to) }];
+    });
+    for (const date of dates) {
+      const sameDay = others.filter((entry) => entry.date.getTime() === date.getTime());
+      if (window) {
+        const from = offset(date) + window.start;
+        const to = from + window.span;
+        check(!windows.some((other) => other.from < to && from < other.to),
+          `${weekDayLabel.format(date)} already has time recorded between these hours. Edit or remove that entry first.`);
+        windows.push({ from, to });
+      } else {
+        check(!sameDay.some((entry) => entry.projectId === projectId && entry.activity.toLowerCase() === activity.toLowerCase()),
+          "This activity is already recorded for the selected day and project. Edit the existing entry to change its hours.");
+      }
+      check(sameDay.reduce((sum, entry) => sum + entry.minutes, 0) + minutes <= 1440, `${weekDayLabel.format(date)} would exceed 24 hours.`);
+    }
+    const clock = window
+      ? { startTime: window.startTime, endTime: window.endTime, breakMinutes: window.breakMinutes }
+      : { startTime: null, endTime: null, breakMinutes: 0 };
     if (existing) {
-      await tx.timeEntry.update({ where: { id: existing.id, tenantId, timesheetId: sheetId }, data: content });
+      await tx.timeEntry.update({ where: { id: existing.id, tenantId, timesheetId: sheetId },
+        data: { date: dates[0]!, projectId, activity, comment, minutes, ...clock } });
       await audit(tx, context, "Timesheet", sheetId, "edit_time", "Timesheet entry updated");
     } else {
-      await tx.timeEntry.create({ data: { tenantId, timesheetId: sheetId, ...content } });
-      await audit(tx, context, "Timesheet", sheetId, "record_time", "Timesheet entry added");
+      await tx.timeEntry.createMany({ data: dates.map((date) => ({ tenantId, timesheetId: sheetId, date, projectId, activity, comment, minutes, ...clock })) });
+      await audit(tx, context, "Timesheet", sheetId, "record_time", `Timesheet time added for ${dates.length} day${dates.length === 1 ? "" : "s"}`);
+    }
+    if (window && !existing) {
+      const range = `${formatClock(window.startTime)} – ${formatClock(window.endTime)}`;
+      return dates.length === 1 ? `Saved ${range} on ${weekDayLabel.format(dates[0]!)} (${displayMinutes(minutes)}).`
+        : `Saved ${range} on ${dates.length} days (${displayMinutes(minutes * dates.length)} in total).`;
     }
     return existing ? "Time entry updated." : "Time entry recorded.";
   }, sheetId);

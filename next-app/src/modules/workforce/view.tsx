@@ -41,7 +41,17 @@ export function StaffSelect({ staff, name = "employeeId", initial }: { staff: St
   return (
     <select name={name} required defaultValue={initial ?? ""}>
       <option value="" disabled>Choose an employee</option>
-      {staff.map((person) => <option key={person.id} value={person.id}>{personName(person)}</option>)}
+      {staff.filter((person) => person.status !== "INACTIVE").map((person) => <option key={person.id} value={person.id}>{personName(person)}</option>)}
+    </select>
+  );
+}
+
+export function WeekSelect({ choices, name = "weekStart", initial }: {
+  choices: { value: string; label: string }[]; name?: string; initial?: string;
+}) {
+  return (
+    <select name={name} required defaultValue={initial ?? choices[0]?.value}>
+      {choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
     </select>
   );
 }

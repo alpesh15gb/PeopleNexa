@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { canReview, canSubmit, displayDay, displayMinutes, getModule, isUuid, isoDate, personName, plusDays, readStaff } from "@/modules/workforce/common";
 import { WorkforceForm } from "@/modules/workforce/form";
 import { addTimeEntry, changeTimesheet, editTimeEntry, removeTimeEntry, reviewTimesheet } from "@/modules/workforce/time-actions";
+import { formatClock } from "@/modules/workforce/clock";
 import { TimeEntryForm } from "@/modules/workforce/time-entry-form";
 import { currentWorkDate, timeEntryRevision } from "@/modules/workforce/timesheet-entries";
 import { canReviewTimesheets, readTimesheetFilters, timesheetListHref, timesheetQuery } from "@/modules/workforce/timesheet-queue";
@@ -11,6 +12,8 @@ import { Empty, Field, Panel, Status, WorkforceHeader } from "@/modules/workforc
 import styles from "./timesheet.module.css";
 
 const weekDay = new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const chipWeekday = new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" });
+const chipDate = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" });
 
 export default async function TimesheetPage({ params, searchParams }: {
   params: Promise<{ workspaceSlug: string; sheetId: string }>;
@@ -57,6 +60,12 @@ export default async function TimesheetPage({ params, searchParams }: {
     minutesByDay.set(date, (minutesByDay.get(date) ?? 0) + entry.minutes);
     totalMinutes += entry.minutes;
   }
+  // Start on the first day this week with nothing logged, so "Save hours" fills the next gap.
+  const firstEmptyDay = days.find((date) => date <= lastAvailableDay && !(minutesByDay.get(isoDate(date)) ?? 0)) ?? lastAvailableDay;
+  const entryDays = days.map((date) => ({
+    value: isoDate(date), weekday: chipWeekday.format(date), date: chipDate.format(date),
+    future: date > maxDate, recorded: minutesByDay.get(isoDate(date)) ?? 0,
+  }));
   const entryAction = entryToEdit
     ? editTimeEntry.bind(null, slug, sheetId, entryToEdit.id, timeEntryRevision(entryToEdit))
     : addTimeEntry.bind(null, slug, sheetId);
@@ -92,20 +101,24 @@ export default async function TimesheetPage({ params, searchParams }: {
       <h2 id="time-entry-title">{entryToEdit ? "Edit time entry" : "Add working time"}</h2>
       {entryToEdit && <p><Link href={entryHref()}>Cancel editing</Link></p>}
       <TimeEntryForm key={entryToEdit?.id ?? "new"} action={entryAction} editing={Boolean(entryToEdit)}
-        earliestDate={isoDate(sheet.weekStart)} latestDate={isoDate(maxDate)} projects={availableProjects}
+        days={entryDays} projects={availableProjects}
         initial={{
-          date: isoDate(entryToEdit?.date ?? lastAvailableDay), projectId: entryToEdit?.projectId ?? "",
+          date: isoDate(entryToEdit?.date ?? firstEmptyDay), projectId: entryToEdit?.projectId ?? "",
           activity: entryToEdit?.activity ?? "", comment: entryToEdit?.comment ?? "",
-          hours: entryToEdit ? String(Math.floor(entryToEdit.minutes / 60)) : "",
-          remainingMinutes: entryToEdit ? String(entryToEdit.minutes % 60) : "",
+          hours: entryToEdit && !entryToEdit.startTime ? String(Math.floor(entryToEdit.minutes / 60)) : "",
+          remainingMinutes: entryToEdit && !entryToEdit.startTime ? String(entryToEdit.minutes % 60) : "",
+          startTime: entryToEdit?.startTime ?? "", endTime: entryToEdit?.endTime ?? "",
+          breakMinutes: entryToEdit?.startTime ? String(entryToEdit.breakMinutes) : "",
         }} />
     </section>}
     <section className="card" aria-labelledby="entries-title">
       <div className="section-heading"><h2 id="entries-title">Daily entries</h2></div>
       {sheet.entries.length ? <div className="table-wrap"><table className="data-table">
-        <thead><tr><th scope="col">Date</th><th scope="col">Activity</th><th scope="col">Time</th>{edit && <th scope="col">Action</th>}</tr></thead>
+        <thead><tr><th scope="col">Day and hours</th><th scope="col">Activity</th><th scope="col">Time</th>{edit && <th scope="col">Action</th>}</tr></thead>
         <tbody>{sheet.entries.map((entry) => <tr key={entry.id}>
-          <td>{displayDay(entry.date)}</td><td><strong>{entry.activity}</strong><br /><small>{entry.project?.name ?? "Common activity"}</small>
+          <td>{displayDay(entry.date)}{entry.startTime && entry.endTime && <><br /><strong>{formatClock(entry.startTime)} – {formatClock(entry.endTime)}</strong>
+            {entry.breakMinutes > 0 && <small> · {displayMinutes(entry.breakMinutes)} break</small>}</>}</td>
+          <td><strong>{entry.activity}</strong>{entry.project && <><br /><small>{entry.project.name}</small></>}
           {entry.comment && <p>{entry.comment}</p>}</td><td>{displayMinutes(entry.minutes)}</td>
           {edit && <td>
             <Link href={entryHref(entry.id)} aria-label={`Edit ${entry.activity} on ${displayDay(entry.date)}`}>Edit</Link>
@@ -115,7 +128,7 @@ export default async function TimesheetPage({ params, searchParams }: {
       </table></div> : <Empty>No working time recorded yet.</Empty>}
     </section>
     {edit && sheet.entries.length > 0 && <Panel title={sheet.state === "RETURNED" ? "Resubmit for review" : "Submit this week"}>
-      <WorkforceForm action={changeTimesheet.bind(null, slug, sheetId, "SUBMITTED")} submit="Submit for review" />
+      <WorkforceForm action={changeTimesheet.bind(null, slug, sheetId, "SUBMITTED")} submit={`Submit ${displayMinutes(totalMinutes)} for review`} />
     </Panel>}
     {review && <Panel title="Review this timesheet">
       <WorkforceForm action={reviewTimesheet.bind(null, slug, sheetId, "APPROVED", filters)} submit="Approve timesheet" />

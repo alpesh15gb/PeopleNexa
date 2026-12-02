@@ -1,6 +1,7 @@
 import "server-only";
 
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { seesOnlyOwnRecord } from "@/lib/workspace-navigation";
 import { can, employeeWhere, hasTenantGrant } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -24,6 +25,7 @@ export async function getHierarchyPage(slug: string, query: {
 }) {
   const context = await requireWorkspace(slug);
   if (!can(context, "employee", "read")) notFound();
+  if (seesOnlyOwnRecord(context)) redirect(`/w/${context.tenant.slug}/people/${context.membership.employeeId}`);
   const tenantId = context.tenant.id;
   const base = `/w/${context.tenant.slug}`;
   const scope = employeeWhere(context);
@@ -42,7 +44,7 @@ export async function getHierarchyPage(slug: string, query: {
         location: true, department: true, jobTitle: true, status: true, version: true, reportingGroup: true,
         workEmail: canSeeLogins,
       },
-      orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { employeeNumber: "asc" }],
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { employeeNumber: "asc" }],
     }),
     canSeeLogins ? db.membership.findMany({
       where: { tenantId, employee: { is: scope } },

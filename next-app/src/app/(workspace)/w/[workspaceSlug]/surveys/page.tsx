@@ -22,13 +22,15 @@ export default async function Surveys({ params, searchParams }: { params: Promis
   const visibleResults = new Set(counts.filter((count) => count._count._all >= 3).map((count) => count.versionId));
   const responses = visibleResults.size ? await db.surveyResponse.findMany({ where: { tenantId, versionId: { in: [...visibleResults] } }, select: { versionId: true, scores: true } }) : [];
   return <div className="page-stack">
-    <ModuleHeader title="Surveys" description="Publish staff questionnaires and review aggregate feedback." />
+    <ModuleHeader title="Surveys" description={manage ? "Publish staff questionnaires and review aggregate feedback." : "Answer open surveys from your company. You can see results once a survey closes."} />
     <ModuleFeedback query={searchParams} />
     {manage && <ModuleCard title="New survey">
       <form action={createSurvey.bind(null, workspaceSlug)}>
         <div className="form-grid">
-          <label className="field">Campaign title<input name="title" required maxLength={100} /></label>
-          <label className="field">Questions, one per line<textarea name="questions" required maxLength={1800} rows={4} /></label>
+          <label className="field">Survey title<input name="title" required maxLength={100} placeholder="e.g. December team check-in" /></label>
+          <label className="field">Statements to rate, one per line
+            <textarea name="questions" required maxLength={1800} rows={4} placeholder={"I feel valued at work" + String.fromCharCode(10) + "I have the tools I need to do my job"} />
+            <small>People answer each line on a 1–5 scale (Very low to Very high), so write statements they can agree with, not open questions.</small></label>
         </div>
         <div className="form-actions"><label><input type="checkbox" name="anonymous" defaultChecked /> Anonymous responses</label><button className="button button-primary">Save draft</button></div>
       </form>

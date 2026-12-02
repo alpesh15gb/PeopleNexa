@@ -77,7 +77,7 @@ export async function ReviewWorkspace({ slug, kind, searchParams }: { slug: stri
   const title = kind === "PULSE" ? "Performance Pulse" : "Performance reviews";
 
   return (
-    <TalentPage title={title} description={kind === "PULSE" ? "Run focused check-ins with separate employee and manager evaluations." : "Schedule review cycles and capture employee and manager evaluations."} links={hasCareer ? [{ href: `/w/${slug}/career`, label: "Development plans" }] : undefined}>
+    <TalentPage title={title} description={kind === "PULSE" ? (manager ? "Run short, frequent check-ins. Each has an employee self-review and a manager review." : "Short, frequent check-ins. Complete your self-review when one is assigned to you.") : (manager ? "Schedule formal review cycles and capture employee and manager evaluations." : "Formal performance reviews. Complete your self-review when a cycle opens for you.")} links={hasCareer ? [{ href: `/w/${slug}/career`, label: "Development plans" }] : undefined}>
       <TalentNotice search={searchParams} />
       {manager && <div className="form-grid">
         <Panel title="Save a review template"><form action={saveReviewTemplate.bind(null, slug, kind)}>
