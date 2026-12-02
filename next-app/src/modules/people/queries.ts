@@ -20,7 +20,7 @@ export async function managerChoices(context: WorkspaceContext, excludeId?: stri
       ],
     },
     select: { id: true, firstName: true, lastName: true, status: true },
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
+    orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }],
   });
   return employees.map(({ id, firstName, lastName, status }) => ({
     id,

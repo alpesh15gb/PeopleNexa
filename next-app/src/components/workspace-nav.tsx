@@ -134,7 +134,7 @@ export function WorkspaceSection({
   const people = path.startsWith(`${base}/people`);
   const hierarchy = path === `${base}/people/hierarchy`;
   const active = destinations.find(({ href }) => path === href || path.startsWith(`${href}/`));
-  const isOwnProfile = Boolean(ownEmployeeId && path === `${base}/people/${ownEmployeeId}`);
+  const isOwnProfile = Boolean(ownEmployeeId && (path === `${base}/people/${ownEmployeeId}` || path === `${base}/me`));
   const homeLabel = destinations.find((destination) => destination.icon === "dashboard")?.label ?? "Dashboard";
   const links = active && active.section !== "Workspace"
     ? [
@@ -162,7 +162,7 @@ export function WorkspaceSection({
 export function WorkspaceSectionTitle({ destinations }: { destinations: WorkspaceDestination[] }) {
   const path = usePathname();
   const active = destinations.find(({ href }) => path === href || path.startsWith(`${href}/`));
-  const title = active?.icon === "people" && active.label === "People"
+  const title = active?.label === "My profile" ? "My profile" : active?.icon === "people" && active.label === "People"
     ? path === `${active.href}/hierarchy` ? "Company hierarchy" : "Employee Management"
     : active?.label ?? "Workspace";
   return (

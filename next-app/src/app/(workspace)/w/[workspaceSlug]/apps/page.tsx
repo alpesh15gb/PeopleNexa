@@ -29,7 +29,7 @@ export default async function Apps({ params, searchParams }: { params: Promise<{
     }),
   ]);
   return <div className="page-stack">
-    <ModuleHeader title="App Builder" description="Publish workspace forms, collect submissions, and route approvals." />
+    <ModuleHeader title={manage ? "App Builder" : "Forms"} description={manage ? "Publish workspace forms, collect submissions, and route approvals." : "Fill in company forms and follow the status of what you submitted."} />
     <ModuleFeedback query={searchParams} />
     {manage && <ModuleCard title="Design an app">
       <form action={saveAppDefinition.bind(null, workspaceSlug)}>

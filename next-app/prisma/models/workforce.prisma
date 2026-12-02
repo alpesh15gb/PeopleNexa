@@ -206,6 +206,11 @@ model TimeEntry {
   date        DateTime     @db.Date
   activity    String
   minutes     Int
+  /// Local clock time the work started, "HH:MM" (24-hour). Null for older duration-only entries.
+  startTime   String?      @db.VarChar(5)
+  /// Local clock time the work ended, "HH:MM". Earlier than startTime means it ended the next day.
+  endTime     String?      @db.VarChar(5)
+  breakMinutes Int         @default(0)
   comment     String
   timesheet   Timesheet    @relation(fields: [tenantId, timesheetId], references: [tenantId, id], onDelete: Cascade)
   project     WorkProject? @relation(fields: [tenantId, projectId], references: [tenantId, id], onDelete: Restrict)

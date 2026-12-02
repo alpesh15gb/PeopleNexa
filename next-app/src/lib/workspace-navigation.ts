@@ -44,6 +44,11 @@ export function workspaceHasDirectory(workspace: WorkspaceContext) {
     && can(workspace, "employee", "read"));
 }
 
+/** True when the person has an employee record but no colleague directory (they may only see themselves). */
+export function seesOnlyOwnRecord(workspace: WorkspaceContext) {
+  return Boolean(workspace.membership.employeeId) && !workspaceHasDirectory(workspace);
+}
+
 export function workspaceHomeTitle(workspace: WorkspaceContext) {
   if (hasTenantGrant(workspace, "employee", "read")) return "Dashboard";
   return workspaceHasDirectory(workspace) ? "Team overview" : "My work";
@@ -63,7 +68,9 @@ export function workspaceDestinations(workspace: WorkspaceContext): WorkspaceDes
       const allowed = section === "Administration" || section === "Finance"
         ? hasTenantGrant(workspace, resource, resource === "audit" ? "read" : "manage")
         : can(workspace, resource, "read") || (workforceModules.has(resource) && hasTenantGrant(workspace, resource, "manage"));
-      if (allowed) entries.push({ label, href: `${base}/${path}`, icon, section });
+      // People who only fill in forms see "Forms"; the builder name is for those who design them.
+      const shown = resource === "apps" && !hasTenantGrant(workspace, "apps", "manage") ? "Forms" : label;
+      if (allowed) entries.push({ label: shown, href: `${base}/${path}`, icon, section });
     }
   }
   return entries;

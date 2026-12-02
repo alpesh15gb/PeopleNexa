@@ -17,6 +17,7 @@ export async function createFeedback(slug: string, form: FormData) {
       tenantId: workspace.tenant.id, authorId: anonymous ? null : workspace.user.id,
       subject, body, anonymous, state: command === "submit" ? "SUBMITTED" : "DRAFT",
     } });
+    return anonymous ? "anonymous" : command === "submit" ? "feedback-sent" : "feedback-draft";
   });
 }
 

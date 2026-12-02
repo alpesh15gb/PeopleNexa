@@ -52,7 +52,7 @@ export default async function InvitationsPage({ params, searchParams }: {
         })) } : {}),
       },
       select: employeeSelect,
-      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       take: 250,
     }),
     db.employeeInvitation.findMany({

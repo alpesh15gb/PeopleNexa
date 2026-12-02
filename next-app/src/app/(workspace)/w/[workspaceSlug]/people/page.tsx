@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { seesOnlyOwnRecord } from "@/lib/workspace-navigation";
 import { BriefcaseBusiness, MapPin, Network, Search, SlidersHorizontal, UserRoundPlus, UsersRound } from "lucide-react";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
@@ -10,8 +12,8 @@ import { directoryFilters, directoryHref, directoryQuery, employeeHref } from ".
 const pageSize = 10;
 
 const orderings = {
-  name: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
-  "name-desc": [{ lastName: "desc" }, { firstName: "desc" }, { id: "desc" }],
+  name: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }],
+  "name-desc": [{ firstName: "desc" }, { lastName: "desc" }, { id: "desc" }],
   recent: [{ createdAt: "desc" }, { id: "asc" }],
 } satisfies Record<ReturnType<typeof directoryFilters>["sort"], Prisma.EmployeeOrderByWithRelationInput[]>;
 
@@ -27,6 +29,7 @@ export default async function PeoplePage({
   const [{ workspaceSlug }, query] = await Promise.all([params, searchParams]);
   const context = await requireWorkspace(workspaceSlug);
   const directoryPath = `/w/${context.tenant.slug}/people`;
+  if (seesOnlyOwnRecord(context)) redirect(`/w/${context.tenant.slug}/me`);
   const canAdd = hasTenantGrant(context, "employee", "write");
   const filters = directoryFilters(query);
   const { search, department, location, status, sort } = filters;

@@ -46,7 +46,7 @@ export async function submitLeave(slug: string, _state: FormResult, form: FormDa
     const end = dayField(form, "endDate", "last day");
     check(end >= start && end.getTime() - start.getTime() <= 366 * dayMs, "Choose a period of up to 367 calendar days.");
     const half = field(form, "duration") === "HALF";
-    check(!half || (type.allowHalfDays && isoDate(start) === isoDate(end)), "This leave type allows half-days only on one date.");
+    check(!half || (type.allowHalfDays && isoDate(start) === isoDate(end)), "A half day must be a single date (make the first and last day the same), and the leave type must allow half days.");
     const comment = bounded(form, "comment", "a comment", 1000, false);
     const holidays = new Set((await tx.workforceHoliday.findMany({
       where: { tenantId, date: { gte: start, lte: end } }, select: { date: true },

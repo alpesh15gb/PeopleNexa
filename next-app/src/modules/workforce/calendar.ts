@@ -19,3 +19,22 @@ export function weekStart(date: Date) {
   const midnight = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   return plusDays(midnight, -((midnight.getUTCDay() + 6) % 7));
 }
+
+const shortDay = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" });
+const shortDayYear = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** "1 Dec – 7 Dec 2026" for the week that starts on the given Monday. */
+export function weekRangeLabel(monday: Date) {
+  return `${shortDay.format(monday)} – ${shortDayYear.format(plusDays(monday, 6))}`;
+}
+
+/** Recent Monday-start weeks, newest first, labelled so nobody has to work out which date is a Monday. */
+export function weekChoices(latest: Date, count: number, current = weekStart(new Date())) {
+  const first = weekStart(latest);
+  return Array.from({ length: count }, (_, index) => {
+    const monday = plusDays(first, -7 * index);
+    const ago = Math.round((current.getTime() - monday.getTime()) / (7 * dayMs));
+    const prefix = ago === 0 ? "This week" : ago === 1 ? "Last week" : `${ago} weeks ago`;
+    return { value: isoDate(monday), label: `${prefix} · ${weekRangeLabel(monday)}` };
+  });
+}

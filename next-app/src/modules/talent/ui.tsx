@@ -61,7 +61,9 @@ export function staffName(person: Pick<TalentPerson, "firstName" | "lastName">) 
 export function Staff({ name = "employee", label = "Employee", staff, required = true, placeholder, value }: {
   name?: string; label?: string; staff: TalentPerson[]; required?: boolean; placeholder?: string; value?: string;
 }) {
-  return <Select name={name} label={label} values={staff.map((person) => ({ value: person.id, label: staffName(person) }))} required={required} placeholder={placeholder} value={value} />;
+  // Inactive people can't be assigned new work, so they are left out (unless already selected).
+  const choices = staff.filter((person) => person.status !== "INACTIVE" || person.id === value);
+  return <Select name={name} label={label} values={choices.map((person) => ({ value: person.id, label: staffName(person) }))} required={required} placeholder={placeholder} value={value} />;
 }
 
 export function Button({ children, secondary = false }: { children: ReactNode; secondary?: boolean }) {

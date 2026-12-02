@@ -1,3 +1,4 @@
+import { formatInstant } from "@/lib/time-zone";
 import type { Prisma } from "@prisma/client";
 
 import type { GoalFilters } from "./goal-filters";
@@ -68,7 +69,8 @@ function KeyResultFields({ result }: { result?: KeyResult }) {
   </div>;
 }
 
-export function KeyResults({ slug, goalId, results, editable, checkIn, filters, actorNames }: {
+export function KeyResults({ slug, goalId, results, editable, checkIn, filters, actorNames, timeZone = "UTC" }: {
+  timeZone?: string;
   slug: string;
   goalId: string;
   results: KeyResult[];
@@ -126,7 +128,7 @@ export function KeyResults({ slug, goalId, results, editable, checkIn, filters, 
         <summary>Recent check-ins</summary>
         <ul className="activity-list">{result.checkIns.map((entry) => <li key={entry.id}>
           <span>{entry.previousValue.toString()} to {entry.currentValue.toString()} {result.unit}{entry.note && ` · ${entry.note}`}</span>
-          <small>{actorNames.get(entry.actorId) ?? "Former workspace member"} · {utcTime.format(entry.createdAt)} UTC</small>
+          <small>{actorNames.get(entry.actorId) ?? "Former workspace member"} · {formatInstant(entry.createdAt, timeZone)}</small>
         </li>)}</ul>
       </details>}
     </article>)}

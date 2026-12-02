@@ -114,8 +114,16 @@ export async function adjustAttendance(slug: string, id: string, _state: FormRes
     const sheet = await tx.attendanceSheet.findFirst({ where: { tenantId, id, state: "RETURNED" } });
     check(sheet, "Return this attendance sheet before recording a correction.");
     check(await canReviewEmployee(tx, context, "attendance", sheet.employeeId), "This attendance sheet is outside your review scope.");
-    const minutes = numeric(form, "minutes", "a correction in minutes", -1440, 1440);
-    check(minutes !== 0, "Enter a nonzero correction.");
+    // Corrections are entered as add/remove plus hours and minutes; older forms sent signed minutes.
+    let minutes: number;
+    if (form.has("hours")) {
+      const size = numeric(form, "hours", "hours", 0, 24) * 60 + numeric(form, "extraMinutes", "minutes", 0, 59);
+      check(size > 0 && size <= 1440, "Enter a correction between 1 minute and 24 hours.");
+      minutes = form.get("direction") === "remove" ? -size : size;
+    } else {
+      minutes = numeric(form, "minutes", "a correction in minutes", -1440, 1440);
+      check(minutes !== 0, "Enter a nonzero correction.");
+    }
     const summary = await summarize(tx, tenantId, sheet.employeeId, sheet.weekStart);
     check(summary.totalMinutes + minutes >= 0, "The adjustment cannot result in a negative period total.");
     await tx.attendanceAdjustment.create({ data: {

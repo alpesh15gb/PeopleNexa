@@ -1,3 +1,4 @@
+import { formatInstant, workspaceTimeZone } from "@/lib/time-zone";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasTenantGrant } from "@/lib/access";
@@ -17,6 +18,7 @@ const stagePaths = {
 export default async function ApplicationPage({ params, searchParams }: { params: Promise<{ workspaceSlug: string; applicationId: string }>; searchParams: TalentSearch }) {
   const { workspaceSlug: slug, applicationId: id } = await params;
   const { workspace, tenantId, manager } = await talentContext(slug, "recruiting");
+  const zone = await workspaceTimeZone(tenantId);
   if (!validId(id) || !hasTenantGrant(workspace, "recruiting", "read")) notFound();
   const base = `/w/${slug}`;
   const [app, staff, templates] = await Promise.all([
@@ -43,7 +45,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
         <dl className="details-grid">
           <div><dt>Stage</dt><dd><TalentStatus value={app.stage} /></dd></div>
           <div><dt>Email</dt><dd>{app.candidate.email}</dd></div>
-          <div><dt>Applied (UTC)</dt><dd>{utcTime.format(app.appliedAt)}</dd></div>
+          <div><dt>Applied</dt><dd>{formatInstant(app.appliedAt, zone)}</dd></div>
           {app.employeeId && <div><dt>Employee record</dt><dd><Link href={`${base}/people/${app.employeeId}`}>Open employee</Link></dd></div>}
         </dl>
         {app.note && <p>{app.note}</p>}
@@ -52,11 +54,11 @@ export default async function ApplicationPage({ params, searchParams }: { params
         </dl>}
       </Panel>
       {manager && app.stage === "INTERVIEW" && <Panel title="Schedule an interview"><form action={scheduleInterview.bind(null, slug, id)}>
-        <div className="form-grid"><Input name="title" label="Interview title" /><Staff staff={staff} name="interviewer" label="Interviewer" /><Input name="interview time" label="Date and time (UTC)" type="datetime-local" /></div>
+        <div className="form-grid"><Input name="title" label="Interview title" /><Staff staff={staff} name="interviewer" label="Interviewer" /><Input name="interview time" label={`Date and time (${zone})`} type="datetime-local" /></div>
         <div className="form-actions"><Button>Record interview</Button></div>
       </form></Panel>}
       {app.interviews.length > 0 && <Panel title="Interviews">
-        <ul className="activity-list">{app.interviews.map((interview) => <li key={interview.id}><strong>{interview.title}</strong><span>{utcTime.format(interview.scheduledAt)} UTC</span></li>)}</ul>
+        <ul className="activity-list">{app.interviews.map((interview) => <li key={interview.id}><strong>{interview.title}</strong><span>{formatInstant(interview.scheduledAt, zone)}</span></li>)}</ul>
       </Panel>}
       {manager && app.stage === "OFFER" && <Panel title="Record the candidate offer"><form action={saveOffer.bind(null, slug, id)}>
         <div className="form-grid"><Input name="start date" label="Start date" type="date" value={app.offer?.startDate.toISOString().slice(0, 10)} /><Textbox name="offer notes" label="Offer notes" maxLength={1500} required={false} value={app.offer?.notes} /></div>
@@ -65,7 +67,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
       {manager && transitions.length > 0 && <Panel title="Move candidate"><form action={moveApplication.bind(null, slug, id)}>
         <input type="hidden" name="current stage" value={app.stage} />
         <div className="form-grid">
-          <Select name="stage" label="Next stage" values={transitions.map((stage) => ({ value: stage, label: stage.toLowerCase() }))} />
+          <Select name="stage" label="Next stage" values={transitions.map((stage) => ({ value: stage, label: stageLabels[stage] ?? stage }))} />
           <Input name="note" label="Stage note" maxLength={1000} required={false} />
         </div>
         <div className="form-actions"><Button>Move candidate</Button></div>
@@ -83,8 +85,12 @@ export default async function ApplicationPage({ params, searchParams }: { params
         </form>
       </Panel>}
       <Panel title="Stage history">
-        <ul className="activity-list">{app.events.map((event) => <li key={event.id}><div><TalentStatus value={event.stage} /> {event.note}</div><small>{utcTime.format(event.createdAt)} UTC</small></li>)}</ul>
+        <ul className="activity-list">{app.events.map((event) => <li key={event.id}><div><TalentStatus value={event.stage} /> {event.note}</div><small>{formatInstant(event.createdAt, zone)}</small></li>)}</ul>
       </Panel>
     </TalentPage>
   );
 }
+
+const stageLabels: Record<string, string> = {
+  SCREENING: "Screening", INTERVIEW: "Interview", OFFER: "Offer made", HIRED: "Hired", REJECTED: "Not progressing (rejected)", WITHDRAWN: "Withdrawn",
+};

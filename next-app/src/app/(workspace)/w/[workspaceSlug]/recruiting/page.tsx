@@ -1,3 +1,4 @@
+import { formatInstant, workspaceTimeZone } from "@/lib/time-zone";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasTenantGrant } from "@/lib/access";
@@ -12,6 +13,7 @@ export const metadata = { title: "Recruitment" };
 export default async function Recruiting({ params, searchParams }: { params: Promise<{ workspaceSlug: string }>; searchParams: TalentSearch & Promise<{ template?: string; copy?: string }> }) {
   const { workspaceSlug: slug } = await params;
   const { workspace, tenantId, manager } = await talentContext(slug, "recruiting");
+  const zone = await workspaceTimeZone(tenantId);
   if (!hasTenantGrant(workspace, "recruiting", "read")) notFound();
   const base = `/w/${slug}/recruiting`;
   const { template: templateId, copy: copyId } = await searchParams;
@@ -41,7 +43,7 @@ export default async function Recruiting({ params, searchParams }: { params: Pro
         {vacancies.length > 0 && <div className="table-wrap"><table className="data-table">
           <thead><tr><th>Job</th><th>Location</th><th>Applications</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>{vacancies.map((job) => <tr key={job.id}>
-            <td><strong>{job.title}</strong><small className="cell-meta">{job.department} · {job.positions} positions</small></td>
+            <td><strong>{job.title}</strong><small className="cell-meta">{job.department} · {job.positions} {job.positions === 1 ? "opening" : "openings"}</small></td>
             <td>{job.location}</td><td>{job._count.applications}</td><td><TalentStatus value={job.state} /></td>
             <td><div className="header-actions">
               {job.state === "PUBLISHED" && <Link href={`/jobs/${slug}/${job.id}`}>View posting</Link>}
@@ -55,10 +57,10 @@ export default async function Recruiting({ params, searchParams }: { params: Pro
       <Panel title="Recent applications">
         {!applications.length && <Empty>Applications will appear here after candidates apply.</Empty>}
         {applications.length > 0 && <div className="table-wrap"><table className="data-table">
-          <thead><tr><th>Candidate</th><th>Vacancy</th><th>Stage</th><th>Applied (UTC)</th></tr></thead>
+          <thead><tr><th>Candidate</th><th>Vacancy</th><th>Stage</th><th>Applied</th></tr></thead>
           <tbody>{applications.map((app) => <tr key={app.id}>
             <td><Link href={`${base}/applications/${app.id}`}>{staffName(app.candidate)}</Link></td>
-            <td>{app.vacancy.title}</td><td><TalentStatus value={app.stage} /></td><td>{utcTime.format(app.appliedAt)}</td>
+            <td>{app.vacancy.title}</td><td><TalentStatus value={app.stage} /></td><td>{formatInstant(app.appliedAt, zone)}</td>
           </tr>)}</tbody>
         </table></div>}
       </Panel>

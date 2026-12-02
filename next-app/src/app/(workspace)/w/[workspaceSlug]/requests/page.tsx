@@ -1,3 +1,4 @@
+import { formatInstant, workspaceTimeZone } from "@/lib/time-zone";
 import { ServiceRequestState, type Prisma } from "@prisma/client";
 import Link from "next/link";
 import { db } from "@/lib/db";
@@ -24,6 +25,7 @@ export default async function RequestsPage({ params, searchParams }: {
   const context = await getModule(slug, "requests");
   const manage = canManage(context, "requests");
   const tenantId = context.tenant.id;
+  const zone = await workspaceTimeZone(tenantId);
   const staff = await readStaff(context, "requests");
   const staffById = new Map(staff.map((person) => [person.id, person]));
   const path = `/w/${slug}/requests`;
@@ -67,7 +69,7 @@ export default async function RequestsPage({ params, searchParams }: {
       <summary>Submit a request</summary>
       {types.length === 0 ? <p className="muted">Request Desk opens once an administrator configures a request type.</p> :
         selectedType ? <>
-          <p><strong>{selectedType.name}</strong> · {approvalLabel(approvalStages(selectedType))}</p>
+          <p><strong>{selectedType.name}</strong> · {approvalLabel(approvalStages(selectedType))} · <Link href={path}>Choose a different type</Link></p>
           {selectedType.instructions && <p className="muted">{selectedType.instructions}</p>}
           <WorkforceForm action={submitServiceRequest.bind(null, slug)} submit="Send request">
             <input type="hidden" name="typeId" value={selectedType.id} />
@@ -109,24 +111,27 @@ export default async function RequestsPage({ params, searchParams }: {
               : null;
             const approveLabel = permissions.stages !== 2
               ? "Approve"
-              : item.approvedStages === 0 ? "Approve supervisor stage" : "Approve tenant stage";
+              : item.approvedStages === 0 ? "Approve (manager step)" : "Approve (HR step)";
             return <tr key={item.id}>
               <td>{focus ? <strong>{item.subject}</strong> : <Link href={queueHref({ request: item.id, page: previousQueuePage })}><strong>{item.subject}</strong></Link>}<br /><small>{item.type.name}</small></td>
               <td>{personName(person)}</td><td><Status state={item.state} />
                 {pendingStage && <><br /><small>{pendingStage}</small></>}</td>
-              <td><details open={focus === item.id}><summary>View request</summary>
+              <td><details open={focus === item.id}><summary>{permissions.approve || permissions.complete || permissions.reject ? "Open and decide" : "View request"}</summary>
                 <p>{item.details}</p>
-                <ul className="activity-list">{item.events.map((event) => <li key={event.id}><span>{event.note}</span><small>{displayInstant(event.createdAt)} UTC</small></li>)}</ul>
-                {permissions.note && <WorkforceForm action={changeRequest.bind(null, slug, item.id, "note")} submit="Add note" compact>
-                  <Field label="Update"><textarea name="note" maxLength={1000} rows={2} required /></Field>
-                </WorkforceForm>}
-                {permissions.approve && <WorkforceForm action={changeRequest.bind(null, slug, item.id, "approve")} submit={approveLabel} compact />}
-                {permissions.reject && <WorkforceForm action={changeRequest.bind(null, slug, item.id, "reject")} submit="Reject" compact>
-                  <Field label="Rejection reason"><input name="note" maxLength={1000} required /></Field>
-                </WorkforceForm>}
-                {permissions.complete &&
-                  <WorkforceForm action={changeRequest.bind(null, slug, item.id, "complete")} submit="Mark complete" compact />}
-                {permissions.withdraw && <WorkforceForm action={changeRequest.bind(null, slug, item.id, "withdraw")} submit="Withdraw" compact />}
+                <ul className="activity-list">{item.events.map((event) => <li key={event.id}><span>{event.note}</span><small>{formatInstant(event.createdAt, zone)}</small></li>)}</ul>
+                {(permissions.approve || permissions.complete) && <div className="leave-decision">
+                  {permissions.approve && <WorkforceForm action={changeRequest.bind(null, slug, item.id, "approve")} submit={approveLabel} compact />}
+                  {permissions.complete && <WorkforceForm action={changeRequest.bind(null, slug, item.id, "complete")} submit="Mark as done" compact />}
+                </div>}
+                {permissions.note && <details className="optional-details"><summary>Add an update for the requester</summary>
+                  <WorkforceForm action={changeRequest.bind(null, slug, item.id, "note")} submit="Post update" compact>
+                    <Field label="Update"><textarea name="note" maxLength={1000} rows={2} required /></Field>
+                  </WorkforceForm></details>}
+                {permissions.reject && <details className="optional-details"><summary>Reject request…</summary>
+                  <WorkforceForm action={changeRequest.bind(null, slug, item.id, "reject")} submit="Reject request" compact>
+                    <Field label="Reason for the requester"><input name="note" maxLength={1000} required /></Field>
+                  </WorkforceForm></details>}
+                {permissions.withdraw && <WorkforceForm action={changeRequest.bind(null, slug, item.id, "withdraw")} submit="Withdraw my request" compact />}
               </details></td>
             </tr>;
           })}</tbody>

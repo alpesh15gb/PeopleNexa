@@ -16,7 +16,7 @@ export default async function Onboarding({ params, searchParams }: {
     db.onboardingCase.findMany({
       where: { tenantId, ...scope }, orderBy: { createdAt: "desc" }, take: 100,
       select: { id: true, title: true, kind: true, employeeId: true, completedAt: true, applicationId: true,
-        tasks: { where: manager ? { tenantId } : { tenantId, assigneeId: employeeId || "00000000-0000-0000-0000-000000000000" }, orderBy: { id: "asc" } },
+        tasks: { where: manager ? { tenantId } : { tenantId, assigneeId: employeeId || "00000000-0000-0000-0000-000000000000" }, orderBy: [{ position: "asc" }, { id: "asc" }] },
       },
     }),
     manager ? db.onboardingTemplateVersion.findMany({ where: { tenantId }, orderBy: [{ name: "asc" }, { version: "desc" }] }) : [],
@@ -31,7 +31,7 @@ export default async function Onboarding({ params, searchParams }: {
   const candidateNames = new Map(applicants.map((item) => [item.id, staffName(item.candidate)]));
 
   return (
-    <TalentPage title="Onboarding" description="Manage preboarding, onboarding, and offboarding checklists.">
+    <TalentPage title="Onboarding" description={manager ? "Manage preboarding, onboarding, and offboarding checklists." : "Your onboarding and offboarding tasks. Tick each one off as you finish it."}>
       <TalentNotice search={searchParams} />
       {manager && <div className="form-grid">
         <Panel title="Save a checklist template"><form action={createOnboardingTemplate.bind(null, slug)}>
@@ -64,17 +64,27 @@ export default async function Onboarding({ params, searchParams }: {
             {manager && item.applicationId && candidateNames.get(item.applicationId)}
           </div>
           <div className="table-wrap"><table className="data-table">
-            <thead><tr><th>Task</th><th>Assignee</th><th>Status</th><th>Update</th></tr></thead>
+            <thead><tr><th>Task</th><th>Assignee</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>{item.tasks.map((task) => <tr key={task.id}>
               <td>{task.title}{task.note && <small className="cell-meta">{task.note}</small>}</td>
               <td>{task.assigneeId ? names.get(task.assigneeId) ?? "You" : "HR team"}</td>
               <td><TalentStatus value={task.state} /></td>
-              <td>{task.state !== "COMPLETE" && <form className="role-assignment" action={updateOnboardingTask.bind(null, slug, task.id)}>
-                <input type="hidden" name="previous status" value={task.state} />
-                <Select name="task status" label="New task status" value={task.state} values={[{ value: "INCOMPLETE", label: "Incomplete" }, { value: "ON_HOLD", label: "On hold" }, { value: "COMPLETE", label: "Complete" }]} />
-                <Input name="task note" label="Note" required={false} maxLength={1000} value={task.note} />
-                <Button secondary>Update task</Button>
-              </form>}</td>
+              <td>{task.state !== "COMPLETE" && <div className="leave-decision">
+                <form action={updateOnboardingTask.bind(null, slug, task.id)}>
+                  <input type="hidden" name="previous status" value={task.state} />
+                  <input type="hidden" name="task status" value="COMPLETE" />
+                  <input type="hidden" name="task note" value={task.note} />
+                  <Button>Mark done</Button>
+                </form>
+                <details><summary>Put on hold or add a note</summary>
+                  <form className="module-form" action={updateOnboardingTask.bind(null, slug, task.id)}>
+                    <input type="hidden" name="previous status" value={task.state} />
+                    <Select name="task status" label="Status" value={task.state} values={[{ value: "INCOMPLETE", label: "Not started / in progress" }, { value: "ON_HOLD", label: "On hold" }, { value: "COMPLETE", label: "Done" }]} />
+                    <Input name="task note" label="Note" required={false} maxLength={1000} value={task.note} />
+                    <Button secondary>Save</Button>
+                  </form>
+                </details>
+              </div>}</td>
             </tr>)}</tbody>
           </table></div>
         </Panel>

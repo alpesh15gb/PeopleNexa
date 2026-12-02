@@ -186,7 +186,7 @@ export default async function Goals({ params, searchParams }: { params: Promise<
             const ownerActions = goal.employeeId === ownerId || manager;
             return <GoalCard key={goal.id} slug={slug} goal={goal} employeeName={person ? staffName(person) : "Employee"}
               parentTitle={visibleParentTitle(goal)} parents={ownerActions && isEditableGoal(goal.state) ? parentChoices(goal.employeeId, goal) : []}
-              periods={periodOptions} actors={actorNames} filters={selected} ownerActions={ownerActions} review={approvers.has(goal.employeeId)} today={today} />;
+              periods={periodOptions} actors={actorNames} filters={selected} ownerActions={ownerActions} review={approvers.has(goal.employeeId)} today={today} timeZone={settings?.timeZone ?? "UTC"} />;
           })}</ul>}
         {pages > 1 && <footer className="table-footer">
           <p>{total} items · Page {page} of {pages}</p>

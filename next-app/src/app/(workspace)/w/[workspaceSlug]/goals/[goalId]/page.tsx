@@ -1,3 +1,4 @@
+import { formatInstant, workspaceTimeZone } from "@/lib/time-zone";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
@@ -17,6 +18,7 @@ export default async function GoalHistory({ params, searchParams }: {
 }) {
   const [{ workspaceSlug: slug, goalId }, raw] = await Promise.all([params, searchParams]);
   const { tenantId, workspace } = await talentContext(slug, "goals");
+  const zone = await workspaceTimeZone(tenantId);
   if (!validId(goalId)) notFound();
   const goal = await db.goal.findFirst({
     where: { tenantId, id: goalId },
@@ -69,8 +71,8 @@ export default async function GoalHistory({ params, searchParams }: {
           <span><strong>{entry.previousValue.toString()} to {entry.currentValue.toString()} {result.unit}</strong>
             {entry.note && <span className={styles.activityNote}>{entry.note}</span>}
           </span>
-          <small>{actors.get(entry.actorId) ?? "Former workspace member"} · {utcTime.format(entry.createdAt)} UTC</small>
-        </li>) : updates.map((entry) => <GoalActivity key={entry.id} update={entry} actor={actors.get(entry.actorId)} />)}</ul>}
+          <small>{actors.get(entry.actorId) ?? "Former workspace member"} · {formatInstant(entry.createdAt, zone)}</small>
+        </li>) : updates.map((entry) => <GoalActivity key={entry.id} update={entry} actor={actors.get(entry.actorId)} timeZone={zone} />)}</ul>}
       {pages > 1 && <footer className="table-footer">
         <p>{total} entries · Page {page} of {pages}</p>
         <nav aria-label="History pages" className="pagination">

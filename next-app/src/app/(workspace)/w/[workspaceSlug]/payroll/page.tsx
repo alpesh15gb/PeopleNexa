@@ -41,6 +41,10 @@ function RupeeField({ label, name, value, required }: { label: string; name: str
   </Field>;
 }
 
+function formatWorked(minutes: number) {
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m (${minutes} min)`;
+}
+
 function AttendanceEditor({ slug, month, version, row }: { slug: string; month: string; version: number; row: Row }) {
   return <details className={styles.editor}>
     <summary>{row.reviewNote ? "Edit attendance review" : "Review attendance"}</summary>
@@ -50,11 +54,11 @@ function AttendanceEditor({ slug, month, version, row }: { slug: string; month: 
         <Field label="Worked minutes (optional)">
           <input name="reviewedWorkedMinutes" type="number" min={0} step={1} placeholder={String(row.workedMinutes)}
             defaultValue={row.reviewedWorkedMinutes ?? undefined} />
-          <small>Leave blank to use recorded time.</small>
+          <small>Leave blank to use the recorded {formatWorked(row.workedMinutes)}{row.timesheetMinutes > 0 && row.timesheetMinutes === row.workedMinutes ? " from approved timesheets" : ""}.{row.timesheetMinutes > 0 && row.timesheetMinutes !== row.workedMinutes ? ` Approved timesheets show ${formatWorked(row.timesheetMinutes)}.` : ""} 60 minutes = 1 hour (8 h = 480).</small>
         </Field>
         <Field label="Overtime minutes">
           <input name="overtimeMinutes" type="number" min={0} step={1} defaultValue={row.overtimeMinutes} required />
-          <small>Must be part of worked time.</small>
+          <small>Part of the worked time above, not extra. 60 minutes = 1 hour.</small>
         </Field>
         <Field label="Review reason"><textarea name="note" rows={2} maxLength={500} required defaultValue={row.reviewNote ?? ""} /></Field>
       </div>
@@ -153,7 +157,7 @@ export default async function PayrollPage({ params, searchParams }: {
 
     {!period && !archived && <section className={`card form-section ${styles.stage}`}>
       <h2>Prepare attendance</h2>
-      <p>Bring the month’s punches and approved leave into one review for all branches and departments.</p>
+      <p>Bring the month’s worked time and approved leave into one review. Worked time comes from Attendance clock-ins, or from approved timesheets for people who don’t clock in.</p>
       <WorkforceForm action={startPayrollPeriod.bind(null, slug, month)} submit="Start attendance review" />
     </section>}
 
@@ -265,7 +269,10 @@ export default async function PayrollPage({ params, searchParams }: {
                 <PayEditor slug={slug} month={month} version={period.version} row={row} />
               </> : <span className="badge">Excluded</span>}</td>}
             </> : <>
-              <td role="cell" className={styles.number} data-label="Worked">{displayMinutes(row.reviewedWorkedMinutes ?? row.workedMinutes)}</td>
+              <td role="cell" className={styles.number} data-label="Worked">{displayMinutes(row.reviewedWorkedMinutes ?? row.workedMinutes)}
+                {row.timesheetMinutes > 0 && (row.timesheetMinutes === row.workedMinutes
+                  ? <small className="cell-meta">From timesheets</small>
+                  : <small className="cell-meta">Timesheets: {displayMinutes(row.timesheetMinutes)}</small>)}</td>
               <td role="cell" className={styles.number} data-label="Approved leave">{displayMinutes(row.approvedLeaveMinutes)}</td>
               <td role="cell" className={styles.number} data-label="Overtime">{displayMinutes(row.overtimeMinutes)}</td>
               {!generated && <td role="cell" className={styles.rowActions}>

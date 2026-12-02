@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { employeeDate, employeeStatus, initials } from "@/lib/presentation";
 import { workspaceHomeTitle } from "@/lib/workspace-navigation";
 import { workspaceInbox } from "@/modules/inbox";
+import { MyWeek, WhosOffToday } from "@/modules/dashboard/home-panels";
 import { canSubmit } from "@/modules/workforce/common";
 
 export async function generateMetadata({ params }: { params: Promise<{ workspaceSlug: string }> }): Promise<Metadata> {
@@ -52,6 +53,7 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
           <div><p className="eyebrow">{workspace.tenant.name}</p><h1>{title}</h1><p>{greeting}</p></div>
           <div className="header-actions"><Link className="button button-primary" href={primary.href}>{primary.label}</Link></div>
         </header>
+        <MyWeek workspace={workspace} />
         <section className="card dashboard-panel">
           <div className="panel-heading">
             <div><h2>My actions</h2><p>Approvals and tasks assigned to you</p></div>
@@ -61,6 +63,7 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
             ? <ul className="activity-list">{inbox.map((item) => <li key={item.href}><Link href={item.href}>{item.label}</Link><span className="badge badge-active">{item.count}</span></li>)}</ul>
             : <p className="panel-empty">You're all caught up.</p>}
         </section>
+        {teamOverview && <WhosOffToday workspace={workspace} companyWide={false} />}
         {shortcuts.length > 0 && <section className="card quick-access" aria-labelledby="quick-access-heading">
           <h2 id="quick-access-heading">Quick access</h2>
           {shortcuts.map(({ label, href }) => <Link key={href} className="button button-secondary" href={href}>{label}</Link>)}
@@ -105,6 +108,8 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
   const canRead = can(workspace, "employee", "read");
   const canAdd = hasTenantGrant(workspace, "employee", "write");
   const quickLinks = [
+    ...(canSubmit(workspace, "time") ? [{ title: "Log my hours", href: `${base}/time` }] : []),
+    ...(canSubmit(workspace, "leave") ? [{ title: "Apply for leave", href: `${base}/leave` }] : []),
     { title: "Inbox", href: `${base}/inbox` },
     ...(canRead ? [{ title: "Employee directory", href: `${base}/people` }] : []),
     ...(ownProfileEmployeeId(workspace) ? [{ title: "My profile", href: `${base}/me` }] : []),
@@ -137,11 +142,17 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
         </section>
       )}
 
-      {inbox.length > 0 && <section className="card dashboard-panel">
-        <div className="panel-heading"><div><h2>My actions</h2><p>Tasks and approvals in your scope</p></div><Link className="button button-secondary" href={`${base}/inbox`}>Open inbox</Link></div>
-        <ul className="activity-list">{inbox.map((item) => <li key={item.href}><Link href={item.href}>{item.label}</Link><span className="badge badge-active">{item.count}</span></li>)}</ul>
-      </section>}
+      <MyWeek workspace={workspace} />
 
+      <section className="card dashboard-panel">
+        <div className="panel-heading"><div><h2>Needs your attention</h2><p>Approvals and tasks waiting on you</p></div><Link className="button button-secondary" href={`${base}/inbox`}>Open inbox</Link></div>
+        {inbox.length ? <ul className="activity-list">{inbox.map((item) => <li key={item.href}><Link href={item.href}>{item.label}</Link><span className="badge badge-on-leave">{item.count}</span></li>)}</ul>
+          : <p className="muted">You&apos;re all caught up. Nothing is waiting for your approval.</p>}
+      </section>
+
+      <WhosOffToday workspace={workspace} companyWide />
+
+      <h2 className="dashboard-section-title">Company overview</h2>
       <section className="metric-grid" aria-label="Workforce metrics">
         {metrics.map(({ label, count, icon: Icon, tone }) => (
           <article className="card metric-card" key={label}>
