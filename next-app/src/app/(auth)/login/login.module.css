@@ -54,6 +54,24 @@
   margin-top: 1.6rem;
 }
 
+.workspaceChoices { display: grid; gap: .65rem; padding: 0; margin: 1.45rem 0; list-style: none; }
+.workspaceChoice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem .9rem;
+  color: var(--ink);
+  text-decoration: none;
+  border: 1px solid var(--line);
+  border-radius: .58rem;
+  overflow-wrap: anywhere;
+}
+.workspaceChoice:hover { border-color: var(--blue); background: #f2f8fe; }
+.workspaceChoice span { display: grid; gap: .16rem; min-width: 0; }
+.workspaceChoice small { color: var(--muted); }
+.workspaceChoice svg { flex-shrink: 0; color: var(--blue-dark); }
+
 .field {
   display: grid;
   gap: .45rem;

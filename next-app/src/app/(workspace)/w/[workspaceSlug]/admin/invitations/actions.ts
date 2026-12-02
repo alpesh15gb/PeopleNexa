@@ -16,6 +16,7 @@ export async function issueInvitation(_: IdentityFormState, data: FormData): Pro
   if (!hasTenantGrant(context, "invitations", "manage")) return { error: "You cannot manage employee invitations." };
   const result = await sendEmployeeInvitation(context, employeeId, roleId);
   revalidatePath(`/w/${slug}/admin/invitations`);
+  revalidatePath(`/w/${slug}/people/${employeeId}`);
   revalidatePath(`/w/${slug}/people/hierarchy`);
   revalidatePath(`/w/${slug}/admin/audit`);
   return result;
@@ -28,9 +29,10 @@ export async function revokeInvitation(_: IdentityFormState, data: FormData): Pr
 
   const context = await requireWorkspace(slug);
   if (!hasTenantGrant(context, "invitations", "manage")) return { error: "You cannot manage employee invitations." };
-  const result = await revokeEmployeeInvitation(context, invitationId);
-  if (result.message) {
+  const { employeeId, ...result } = await revokeEmployeeInvitation(context, invitationId);
+  if (employeeId) {
     revalidatePath(`/w/${slug}/admin/invitations`);
+    revalidatePath(`/w/${slug}/people/${employeeId}`);
     revalidatePath(`/w/${slug}/people/hierarchy`);
     revalidatePath(`/w/${slug}/admin/audit`);
   }

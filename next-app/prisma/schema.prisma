@@ -45,6 +45,7 @@ model Tenant {
   payrollPeriods PayrollPeriod[]
   legacyOperations LegacyOperation[]
   legacySourceRecords LegacySourceRecord[]
+  pulseCadence PulseCadence?
 }
 
 model User {
@@ -60,6 +61,7 @@ model User {
   passwordReset PasswordResetToken?
   invitationsCreated EmployeeInvitation[]
   reportDefinitions ReportDefinition[]
+  pulseCheckInsAuthored PulseCheckIn[] @relation("PulseCheckInAuthor")
 }
 
 model Session {
@@ -138,6 +140,7 @@ model Employee {
   jobTitle       String
   location       String
   managerId      String?        @db.Uuid
+  reportingGroup String?        @db.VarChar(80)
   employmentType EmploymentType?
   status         EmployeeStatus @default(ACTIVE)
   startDate      DateTime?      @db.Date
@@ -147,6 +150,8 @@ model Employee {
   tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   manager        Employee?      @relation("EmployeeManager", fields: [tenantId, managerId], references: [tenantId, id], onDelete: Restrict)
   directReports  Employee[]     @relation("EmployeeManager")
+  pulseCheckIns PulseCheckIn[] @relation("PulseCheckInSubject")
+  pulseFollowUps PulseCheckIn[] @relation("PulseFollowUpAssignee")
   membership     Membership?
   invitation     EmployeeInvitation?
   disciplineCases DisciplineCase[]

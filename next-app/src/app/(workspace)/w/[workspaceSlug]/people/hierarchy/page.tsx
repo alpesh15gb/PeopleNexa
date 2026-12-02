@@ -3,7 +3,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import styles from "@/components/company-hierarchy.module.css";
+import { ChartViewport } from "@/components/chart-viewport";
 import { changeReportingManager } from "@/modules/people/hierarchy-actions";
+import type { ChartBranch } from "@/modules/people/hierarchy-tree";
 import { getHierarchyPage } from "@/modules/people/hierarchy-view";
 import { WorkforceForm } from "@/modules/workforce/form";
 
@@ -18,6 +20,8 @@ const loginLabels = {
   pending: "Invitation pending",
   none: "No login yet",
   suspended: "Access suspended",
+  "password-change": "Password change required",
+  "needs-email": "Work email needed",
 };
 
 const loginActions = {
@@ -25,6 +29,8 @@ const loginActions = {
   pending: "Manage invitation",
   none: "Invite to workspace",
   suspended: "Manage access",
+  "password-change": "Manage access",
+  "needs-email": "Add work email",
 };
 
 function text(value: QueryValue) {
@@ -62,6 +68,46 @@ function ChartCard({ person, href }: { person: HierarchyNode; href?: string }) {
     : <article className={`${styles.personCard} ${styles.selectedCard}`} aria-label={`Selected employee, ${fullName(person)}`}>{content}</article>;
 }
 
+function OrgBranch({ branch, personHref, teamHref, root = false }: {
+  branch: ChartBranch<HierarchyNode>;
+  personHref: (id: string) => string;
+  teamHref: (id: string) => string;
+  root?: boolean;
+}) {
+  const { person, children } = branch;
+  const groups = new Map<string, { label: string | null; children: ChartBranch<HierarchyNode>[] }>();
+  for (const child of children) {
+    const label = child.person.reportingGroup;
+    const key = label ? `group:${label.normalize("NFKC").toLowerCase()}` : `person:${child.person.id}`;
+    const group = groups.get(key);
+    if (group) group.children.push(child);
+    else groups.set(key, { label, children: [child] });
+  }
+  const hidden = person.reportCount - children.length;
+  return <>
+    <div className={styles.treeNode}><ChartCard person={person} href={root ? undefined : personHref(person.id)} /></div>
+    {hidden > 0 && <Link className={styles.treeMore} href={teamHref(person.id)}>
+      {children.length ? `See all ${person.reportCount} direct reports` : `View ${hidden} direct ${hidden === 1 ? "report" : "reports"}`}
+    </Link>}
+    {!!groups.size && <div className={styles.treeChildren}>
+      <ul className={styles.treeRow}>
+        {[...groups].map(([key, group]) => <li key={key}>
+          {group.label ? <>
+            <span className={styles.treeGroupName}>{group.label}</span>
+            <div className={styles.treeChildren}>
+              <ul className={styles.treeRow}>
+                {group.children.map((child) => <li key={child.person.id}>
+                  <OrgBranch branch={child} personHref={personHref} teamHref={teamHref} />
+                </li>)}
+              </ul>
+            </div>
+          </> : <OrgBranch branch={group.children[0]} personHref={personHref} teamHref={teamHref} />}
+        </li>)}
+      </ul>
+    </div>}
+  </>;
+}
+
 export default async function CompanyHierarchyPage({ params, searchParams }: {
   params: Promise<{ workspaceSlug: string }>;
   searchParams: Promise<Record<string, QueryValue>>;
@@ -69,18 +115,21 @@ export default async function CompanyHierarchyPage({ params, searchParams }: {
   const [{ workspaceSlug }, query] = await Promise.all([params, searchParams]);
   const data = await getHierarchyPage(workspaceSlug, {
     person: text(query.person), q: text(query.q), location: text(query.location), department: text(query.department),
-    page: text(query.page), inactive: text(query.inactive),
+    page: text(query.page), inactive: text(query.inactive), levels: text(query.levels),
   });
   const { companyName, companyScope, canEdit, canAdd, summary, person, parent, parents, reports, reportsTotal, roots,
-    results, total, page, pages, locations, departments, q, location, department, showInactive, managerChoices } = data;
+    results, total, page, pages, locations, departments, q, location, department, showInactive, managerChoices, chart, levels } = data;
   const peoplePath = `/w/${workspaceSlug}/people`;
   const hierarchyPath = `${peoplePath}/hierarchy`;
   const filtered = Boolean(q || location || department || showInactive);
   const browsing = query.page === "1" || page > 1;
+  const teamView = query.view === "team";
 
-  function hierarchyHref(employeeId: string | null, nextPage = page, keepResults = false) {
+  function hierarchyHref(employeeId: string | null, nextPage = page, keepResults = false, showTeam = teamView, depth = levels) {
     const next = new URLSearchParams();
     if (employeeId) next.set("person", employeeId);
+    if (showTeam) next.set("view", "team");
+    if (depth !== 3) next.set("levels", String(depth));
     if (q) next.set("q", q);
     if (location) next.set("location", location);
     if (department) next.set("department", department);
@@ -91,6 +140,9 @@ export default async function CompanyHierarchyPage({ params, searchParams }: {
 
   function personHref(employeeId: string) {
     return `${hierarchyHref(employeeId, page, browsing)}#reporting-chart`;
+  }
+  function teamHref(employeeId: string) {
+    return `${hierarchyHref(employeeId, page, browsing, true)}#reporting-chart`;
   }
 
   const filterResults = <div className={styles.resultBody}>
@@ -124,10 +176,12 @@ export default async function CompanyHierarchyPage({ params, searchParams }: {
       </div>
     </header>
 
-    <section className={`card ${styles.finder}`} aria-labelledby="hierarchy-find-title">
-      <h2 id="hierarchy-find-title">Find people</h2>
+    <details className={`card ${styles.finder}`} open={filtered || browsing}>
+      <summary>Find people</summary>
       <form action={`${hierarchyPath}#hierarchy-results`} className={styles.filters}>
         {person && <input name="person" type="hidden" value={person.id} />}
+        {teamView && <input name="view" type="hidden" value="team" />}
+        {levels !== 3 && <input name="levels" type="hidden" value={levels} />}
         <input name="page" type="hidden" value="1" />
         <label className={`field ${styles.search}`}><span>Name, title, or employee ID</span>
           <input name="q" type="search" maxLength={100} defaultValue={q} placeholder="Search people" />
@@ -155,9 +209,9 @@ export default async function CompanyHierarchyPage({ params, searchParams }: {
         <summary>Browse employees</summary>
         {filterResults}
       </details>}
-    </section>
+    </details>
 
-    {person ? <div className={styles.layout}>
+    {person && chart ? <div className={`${styles.layout} ${teamView ? "" : styles.overviewLayout}`}>
       <section className={`card ${styles.chart}`} id="reporting-chart" aria-labelledby="reporting-chart-title" tabIndex={-1}>
         <div className={styles.chartHeading}>
           <span className={styles.headingIcon}><Network size={20} aria-hidden="true" /></span>
@@ -173,7 +227,24 @@ export default async function CompanyHierarchyPage({ params, searchParams }: {
             <li aria-current="page"><ChevronRight size={14} aria-hidden="true" /> <span>{fullName(person)}</span></li>
           </ol>
         </nav>
-        <div className={styles.canvas}>
+        <nav className={styles.chartControls} aria-label="Chart views">
+          <div>
+            <Link className={!teamView ? styles.currentControl : undefined} aria-current={!teamView ? "page" : undefined}
+              href={`${hierarchyHref(person.id, page, browsing, false)}#reporting-chart`}>Organization chart</Link>
+            <Link className={teamView ? styles.currentControl : undefined} aria-current={teamView ? "page" : undefined}
+              href={teamHref(person.id)}>Direct team</Link>
+          </div>
+          {!teamView && <div aria-label="Visible reporting levels">
+            {([2, 3, 4] as const).map((depth) => <Link key={depth} className={depth === levels ? styles.currentControl : undefined}
+              aria-current={depth === levels ? "true" : undefined}
+              href={`${hierarchyHref(person.id, page, browsing, false, depth)}#reporting-chart`}>{depth} levels</Link>)}
+          </div>}
+        </nav>
+        {!teamView ? <ChartViewport key={`${person.id}-${levels}`} className={styles.treeViewport}>
+          <div className={styles.tree}>
+            <OrgBranch branch={chart} personHref={personHref} teamHref={teamHref} root />
+          </div>
+        </ChartViewport> : <div className={styles.canvas}>
           {parent && <div className={styles.level}>
             <p className={styles.levelLabel}>Reports to</p>
             <ChartCard person={parent} href={personHref(parent.id)} />
@@ -191,7 +262,7 @@ export default async function CompanyHierarchyPage({ params, searchParams }: {
             </ul>
             {reportsTotal > reports.length && <p className={styles.hint}>Showing {reports.length} of {reportsTotal}. Find the rest with search.</p>}
           </div> : <p className={styles.noReports}>{companyScope ? "No direct reports" : "No direct reports in your view"}</p>}
-        </div>
+        </div>}
       </section>
 
       <aside className={styles.side}>
@@ -206,7 +277,7 @@ export default async function CompanyHierarchyPage({ params, searchParams }: {
           </ul>}
           {person.broken && <p className={styles.warning}>This reporting line needs review.{canEdit && " Choose an available manager or place this employee at the top level."}</p>}
           {canEdit && <div className={styles.detailArea}>
-            <h3>Change manager</h3>
+            <h3>Reporting line and chart group</h3>
             <WorkforceForm action={changeReportingManager.bind(null, workspaceSlug, person.id, person.version)} submit="Save reporting line" key={person.id}>
               <label className="field"><span>Reports to</span>
                 <select key={person.version} name="managerId" defaultValue={person.managerId ?? ""} aria-describedby="hierarchy-manager-help">
@@ -216,6 +287,11 @@ export default async function CompanyHierarchyPage({ params, searchParams }: {
                   {managerChoices.map((manager) => <option key={manager.id} value={manager.id}>{manager.label || manager.name}</option>)}
                 </select>
               </label>
+              <label className="field"><span>Chart group</span>
+                <input name="reportingGroup" key={`group-${person.version}`} maxLength={80}
+                  defaultValue={person.reportingGroup ?? ""} placeholder="e.g. Regional Heads" aria-describedby="hierarchy-group-help" />
+              </label>
+              <p className={styles.hint} id="hierarchy-group-help">Optional. Give people under the same manager the same label to group their branches in the chart.</p>
               <p className={styles.hint} id="hierarchy-manager-help">Changing the manager updates direct-report access for roles that use it.</p>
             </WorkforceForm>
           </div>}

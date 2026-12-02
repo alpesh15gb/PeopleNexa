@@ -7,7 +7,7 @@ import { IdentityForm } from "@/modules/identity/identity-form";
 import { resetIsAvailable } from "@/modules/identity/recovery";
 import { resetPassword } from "./actions";
 
-export const metadata: Metadata = { title: "Reset password", referrer: "no-referrer", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Reset password", referrer: "strict-origin", robots: { index: false, follow: false } };
 
 export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ token?: string | string[] }> }) {
   await connection();
@@ -17,7 +17,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
   return (
     <IdentityCard title="Reset password" description={valid ? "Choose a new password for your account." : "This link has expired or was already used."}>
       {valid ? (
-        <IdentityForm action={resetPassword} submitLabel="Update password" hideFormOnSuccess>
+        <IdentityForm action={resetPassword} submitLabel="Update password">
           <input type="hidden" name="token" value={token} />
           <NewPasswordFields />
         </IdentityForm>

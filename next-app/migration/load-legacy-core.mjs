@@ -1,6 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
-import { legacyLocationManagerGrants, legacyLocationManagerRoleKey, workspaceGrants } from "../prisma/workspace-grants.ts";
+import { legacyLocationManagerGrants, legacyLocationManagerRoleKey, managerEmployeeGrants, workspaceGrants } from "../prisma/workspace-grants.ts";
 import { legacyDestinationDatabase, legacyTargetId } from "./legacy-target.mjs";
 import { verify } from "./verify-export.mjs";
 
@@ -24,6 +24,11 @@ const roleDefinitions = {
     name: "Employee",
     description: "Views their own profile and accesses self-service workflows.",
     grants: [["employee", "read", "SELF"], ["employee", "private", "SELF"], ...workspaceGrants.EMPLOYEE],
+  },
+  MANAGER: {
+    name: "Manager",
+    description: "Views their own profile and the profiles of their direct reports.",
+    grants: [...managerEmployeeGrants, ...workspaceGrants.MANAGER],
   },
   [legacyLocationManagerRoleKey]: {
     name: "Location manager",
@@ -159,7 +164,7 @@ async function loadCore(tx, core, canHoldEligible) {
     crosswalk.push(sourceRecord("employee", row, id, metadata));
   }
 
-  const roleKeysByTenant = new Map(core.tenant.map((row) => [row.sourceId, new Set(["ADMIN", "EMPLOYEE"])]));
+  const roleKeysByTenant = new Map(core.tenant.map((row) => [row.sourceId, new Set(["ADMIN", "EMPLOYEE", "MANAGER"])]));
   const admins = new Set();
   const users = [];
   const memberships = [];

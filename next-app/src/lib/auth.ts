@@ -1,11 +1,12 @@
 import "server-only";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
 import { workspaceAccessWhere, workspaceMembershipSelect, type WorkspaceContext } from "@/lib/access";
 import { db } from "@/lib/db";
+import { passwordChangeHref, signInHref, workspaceRequestPathHeader, workspaceReturnPath } from "@/lib/sign-in-destination";
 import { digest, encodePassword, issueToken, serializable, tokenDigest, verifyPasswordHash, type PasswordAccount } from "@/modules/identity/security";
 
 const SESSION_COOKIE = "northstar_session";
@@ -50,18 +51,30 @@ export const getCurrentUser = cache(async () => {
   return session?.user ?? null;
 });
 
-export async function getDefaultWorkspaceSlug(userId: string) {
-  const membership = await db.membership.findFirst({
+export const getWorkspaceChoices = cache(async (userId: string) => {
+  const memberships = await db.membership.findMany({
     where: { userId, ...workspaceAccessWhere },
-    orderBy: { tenant: { slug: "asc" } },
-    select: { tenant: { select: { slug: true } } },
+    orderBy: [{ tenant: { name: "asc" } }, { tenant: { slug: "asc" } }],
+    select: { tenant: { select: { slug: true, name: true } }, role: { select: { name: true } } },
   });
-  return membership?.tenant.slug ?? null;
+  return memberships.map(({ tenant, role }) => ({ ...tenant, role: role.name }));
+});
+
+export async function workspaceDestination(userId: string, next?: unknown) {
+  const choices = await getWorkspaceChoices(userId);
+  const target = workspaceReturnPath(next);
+  if (target && choices.some((workspace) => workspace.slug === target.slug)) return target.href;
+  return choices.length === 1 ? `/w/${encodeURIComponent(choices[0].slug)}/home` : "/workspaces";
 }
 
 export const requireWorkspace = cache(async (slug: string): Promise<WorkspaceContext> => {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) {
+    const requested = workspaceReturnPath((await headers()).get(workspaceRequestPathHeader));
+    const next = requested?.slug === slug ? requested.href : `/w/${encodeURIComponent(slug)}/home`;
+    if (await hasRequiredPasswordChange()) redirect(passwordChangeHref(next));
+    redirect(signInHref(next));
+  }
 
   const membership = await db.membership.findFirst({
     where: { userId: user.id, tenant: { slug }, ...workspaceAccessWhere },
@@ -93,8 +106,7 @@ export async function createSession(account: PasswordAccount, remember: boolean,
 
     const membership = await tx.membership.findFirst({
       where: { userId, ...workspaceAccessWhere },
-      orderBy: { tenant: { slug: "asc" } },
-      select: { tenant: { select: { slug: true } } },
+      select: { id: true },
     });
     if (!membership) return { error: "Your account has no workspace access. Contact your administrator." } as const;
 
@@ -108,7 +120,7 @@ export async function createSession(account: PasswordAccount, remember: boolean,
     await tx.session.create({
       data: { userId, tokenHash: requiresChange ? passwordChangeTokenHash(token) : tokenHash, expiresAt },
     });
-    return { slug: membership.tenant.slug, requiresChange } as const;
+    return { requiresChange } as const;
   });
 
   if ("error" in result) return result;

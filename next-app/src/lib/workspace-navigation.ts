@@ -1,6 +1,6 @@
-import { can, hasTenantGrant, type WorkspaceContext } from "./access";
+import { can, hasTenantGrant, ownProfileEmployeeId, type WorkspaceContext } from "./access";
 
-export type WorkspaceIcon = "dashboard" | "inbox" | "people" | "roles" | "audit" | "leave" | "time" | "roster" | "request" | "recruiting" | "onboarding" | "learning" | "goal" | "chart" | "voice" | "survey" | "integration" | "apps" | "organization" | "invite" | "payroll";
+export type WorkspaceIcon = "dashboard" | "inbox" | "people" | "roles" | "audit" | "leave" | "time" | "timesheet" | "roster" | "request" | "recruiting" | "onboarding" | "learning" | "goal" | "chart" | "voice" | "survey" | "integration" | "apps" | "organization" | "invite" | "payroll";
 export type WorkspaceDestination = {
   label: string;
   href: string;
@@ -11,10 +11,11 @@ export type WorkspaceDestination = {
 export type WorkspaceSubpage = WorkspaceDestination & { parent: string };
 
 type Module = [label: string, path: string, icon: WorkspaceIcon, resource: string];
+const workforceModules = new Set(["leave", "requests", "time", "attendance", "roster"]);
 const groups: [section: string, items: Module[]][] = [
   ["Workforce", [
     ["Leave", "leave", "leave", "leave"], ["Request Desk", "requests", "request", "requests"],
-    ["Time Tracking", "time", "time", "time"], ["Attendance", "attendance", "time", "attendance"], ["Roster", "roster", "roster", "roster"],
+    ["Timesheets", "time", "timesheet", "time"], ["Clock & attendance", "attendance", "time", "attendance"], ["Shift schedule", "roster", "roster", "roster"],
   ]],
   ["Talent", [
     ["Recruitment", "recruiting", "recruiting", "recruiting"], ["Onboarding", "onboarding", "onboarding", "onboarding"],
@@ -36,18 +37,32 @@ const groups: [section: string, items: Module[]][] = [
   ]],
 ];
 
+export function workspaceHasDirectory(workspace: WorkspaceContext) {
+  const { employeeId, role } = workspace.membership;
+  return hasTenantGrant(workspace, "employee", "read") || Boolean(employeeId
+    && role.grants.some((grant) => grant.resource === "employee" && grant.action === "read" && grant.scope !== "SELF")
+    && can(workspace, "employee", "read"));
+}
+
+export function workspaceHomeTitle(workspace: WorkspaceContext) {
+  if (hasTenantGrant(workspace, "employee", "read")) return "Dashboard";
+  return workspaceHasDirectory(workspace) ? "Team overview" : "My work";
+}
+
 export function workspaceDestinations(workspace: WorkspaceContext): WorkspaceDestination[] {
   const base = `/w/${workspace.tenant.slug}`;
   const entries: WorkspaceDestination[] = [
-    { label: "Dashboard", href: `${base}/home`, icon: "dashboard", section: "Workspace" },
+    { label: workspaceHomeTitle(workspace), href: `${base}/home`, icon: "dashboard", section: "Workspace" },
     { label: "Inbox", href: `${base}/inbox`, icon: "inbox", section: "Workspace" },
   ];
-  if (can(workspace, "employee", "read")) entries.push({ label: "People", href: `${base}/people`, icon: "people", section: "Workspace" });
+  const profile = ownProfileEmployeeId(workspace);
+  if (workspaceHasDirectory(workspace)) entries.push({ label: "People", href: `${base}/people`, icon: "people", section: "Workspace" });
+  else if (profile) entries.push({ label: "My profile", href: `${base}/people/${profile}`, icon: "people", section: "Workspace" });
   for (const [section, items] of groups) {
     for (const [label, path, icon, resource] of items) {
       const allowed = section === "Administration" || section === "Finance"
         ? hasTenantGrant(workspace, resource, resource === "audit" ? "read" : "manage")
-        : can(workspace, resource, "read");
+        : can(workspace, resource, "read") || (workforceModules.has(resource) && hasTenantGrant(workspace, resource, "manage"));
       if (allowed) entries.push({ label, href: `${base}/${path}`, icon, section });
     }
   }
@@ -59,7 +74,8 @@ const subpages: [label: string, parent: string, segment: string, resource: strin
   ["Leave calendar", "leave", "calendar", "leave", "read"],
   ["Leave policies", "leave", "policies", "leave", "manage"],
   ["Request types", "requests", "types", "requests", "manage"],
-  ["Projects", "time", "projects", "time", "manage"],
+  ["Project setup", "time", "projects", "time", "manage"],
+  ["Attendance history", "attendance", "history", "attendance", "read"],
   ["Vacancy templates", "recruiting", "templates", "recruiting", "manage"],
   ["Nine-box matrix", "career", "matrix", "career", "manage"],
   ["Create a role", "admin/roles", "new", "role", "manage"],

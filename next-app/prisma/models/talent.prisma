@@ -40,6 +40,13 @@ enum TalentGoalState {
   COMPLETE
 }
 
+enum TalentGoalOutcome {
+  ACHIEVED
+  PARTIALLY_ACHIEVED
+  NOT_ACHIEVED
+  CANCELLED
+}
+
 enum TalentReviewKind {
   PERFORMANCE
   PULSE
@@ -270,15 +277,21 @@ model Goal {
   tenantId    String          @db.Uuid
   employeeId  String          @db.Uuid
   parentId    String?         @db.Uuid
+  periodId    String?         @db.Uuid
   title       String
   description String
   dueDate     DateTime        @db.Date
   weight      Int             @default(100)
   progress    Int             @default(0)
   isObjective Boolean        @default(false)
+  alignable   Boolean        @default(false)
   state       TalentGoalState @default(DRAFT)
+  outcome     TalentGoalOutcome?
+  closedOn    DateTime?       @db.Date
+  version     Int             @default(1)
   createdAt   DateTime        @default(now()) @db.Timestamptz(3)
   parent      Goal?           @relation("GoalHierarchy", fields: [tenantId, parentId], references: [tenantId, id], onDelete: Restrict)
+  period      TalentGoalPeriod? @relation(fields: [tenantId, periodId], references: [tenantId, id], onDelete: Restrict)
   children    Goal[]          @relation("GoalHierarchy")
   updates     GoalUpdate[]
   keyResults  GoalKeyResult[]
@@ -286,6 +299,20 @@ model Goal {
 
   @@unique([tenantId, id])
   @@index([tenantId, employeeId, state])
+  @@index([tenantId, periodId, dueDate])
+}
+
+model TalentGoalPeriod {
+  id       String   @id @default(uuid()) @db.Uuid
+  tenantId String   @db.Uuid
+  name     String
+  startsOn DateTime @db.Date
+  endsOn   DateTime @db.Date
+  goals    Goal[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@index([tenantId, startsOn])
 }
 
 model GoalKeyResult {
@@ -329,6 +356,8 @@ model GoalUpdate {
   action     String
   progress   Int
   note       String
+  outcome    TalentGoalOutcome?
+  effectiveDate DateTime? @db.Date
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
   goal       Goal @relation(fields: [tenantId, goalId], references: [tenantId, id], onDelete: Cascade)
 
@@ -365,6 +394,8 @@ model TalentReviewCycle {
   templateId  String               @db.Uuid
   name        String
   dueDate     DateTime             @db.Date
+  periodStart DateTime?            @db.Date
+  periodEnd   DateTime?            @db.Date
   state       TalentCycleState     @default(DRAFT)
   template    TalentReviewTemplate @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
   reviews     TalentReview[]
@@ -383,6 +414,7 @@ model TalentReview {
   completedAt DateTime?        @db.Timestamptz(3)
   cycle       TalentReviewCycle @relation(fields: [tenantId, cycleId], references: [tenantId, id], onDelete: Restrict)
   responses   TalentReviewResponse[]
+  formalState FormalReviewState?
 
   @@unique([tenantId, id])
   @@unique([tenantId, cycleId, employeeId])

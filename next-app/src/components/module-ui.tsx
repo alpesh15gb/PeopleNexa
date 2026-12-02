@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export type ModuleQuery = Promise<Record<string, string | string[] | undefined>>;
 const statuses: Record<string, string> = {
   OPEN: "Open", CLOSED: "Closed", DRAFT: "Draft", LIVE: "Published", QUEUED: "Queued",
-  RUNNING: "Processing", READY: "Ready", FAILED: "Failed", PENDING: "Pending",
+  RUNNING: "Processing", READY: "Ready", FAILED: "Failed", EXPIRED: "Expired", PENDING: "Pending",
   APPROVED: "Approved", REJECTED: "Rejected", SUBMITTED: "Submitted", IN_REVIEW: "In review",
   RESOLVED: "Resolved", INVESTIGATING: "Investigating", INVESTIGATED: "Findings recorded",
   ACTION_ISSUED: "Action issued", ACKNOWLEDGED: "Acknowledged", APPEALED: "Appealed",

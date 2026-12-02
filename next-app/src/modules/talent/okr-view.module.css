@@ -198,3 +198,25 @@
 .action {
   margin-top: 0.55rem;
 }
+
+.activityNote {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.historyLink {
+  display: inline-block;
+  margin-top: 0.45rem;
+}
+
+.checkOption {
+  display: flex;
+  align-items: start;
+  gap: 0.55rem;
+  margin-top: 0.9rem;
+}
+
+.checkOption input {
+  margin-top: 0.2rem;
+}

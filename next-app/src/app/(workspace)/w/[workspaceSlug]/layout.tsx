@@ -1,11 +1,12 @@
-import { LogOut } from "lucide-react";
+import { Building2, LogOut } from "lucide-react";
+import Link from "next/link";
 import { WorkspaceNav, WorkspaceSection, WorkspaceSectionTitle } from "@/components/workspace-nav";
 import { WorkspaceSearch } from "@/components/workspace-search";
-import { can, ownProfileEmployeeId } from "@/lib/access";
-import { requireWorkspace } from "@/lib/auth";
+import { ownProfileEmployeeId } from "@/lib/access";
+import { getWorkspaceChoices, requireWorkspace } from "@/lib/auth";
 import { logout } from "@/lib/auth-actions";
 import { initials } from "@/lib/presentation";
-import { workspaceDestinations, workspaceSubpages } from "@/lib/workspace-navigation";
+import { workspaceDestinations, workspaceHasDirectory, workspaceSubpages } from "@/lib/workspace-navigation";
 
 export default async function WorkspaceLayout({
   children,
@@ -17,9 +18,9 @@ export default async function WorkspaceLayout({
   const { workspaceSlug } = await params;
   const workspace = await requireWorkspace(workspaceSlug);
   const base = `/w/${workspace.tenant.slug}`;
-  const canReadPeople = can(workspace, "employee", "read");
   const destinations = workspaceDestinations(workspace);
   const subpages = workspaceSubpages(workspace, destinations);
+  const canSwitchWorkspaces = (await getWorkspaceChoices(workspace.user.id)).length > 1;
 
   return (
     <div className="workspace-layout">
@@ -36,6 +37,9 @@ export default async function WorkspaceLayout({
         <header className="workspace-topbar">
           <WorkspaceSectionTitle destinations={destinations} />
           <div className="topbar-account">
+            {canSwitchWorkspaces && <Link className="topbar-sign-out" href="/workspaces" aria-label="Switch workspace">
+              <Building2 size={17} aria-hidden /><span>Switch workspace</span>
+            </Link>}
             <WorkspaceSearch pages={[...destinations, ...subpages]} />
             <form action={logout}>
               <button type="submit" className="topbar-sign-out" aria-label="Sign out">
@@ -49,7 +53,7 @@ export default async function WorkspaceLayout({
           <WorkspaceSection
             base={base}
             ownEmployeeId={ownProfileEmployeeId(workspace)}
-            canReadPeople={canReadPeople}
+            showDirectory={workspaceHasDirectory(workspace)}
             destinations={destinations}
             subpages={subpages}
           />

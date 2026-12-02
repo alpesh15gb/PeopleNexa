@@ -1,10 +1,12 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import {
-  audit, bounded, canReview, check, isoDate, numeric, ownEmployee, periodStart, plusDays, requiredPerson, runCommand,
+  audit, bounded, check, isUuid, isoDate, numeric, ownEmployee, periodStart, plusDays, requiredPerson, runCommand,
   type FormResult, type Tx,
 } from "./common";
 import { recordPunch } from "./record-punch";
+import { canReviewEmployee, reviewQueueHref } from "./review-queue";
 
 async function summarize(tx: Tx, tenantId: string, employeeId: string, start: Date) {
   const end = plusDays(start, 7);
@@ -71,11 +73,13 @@ export async function reviewAttendance(
   slug: string, id: string, decision: "approve" | "return" | "reopen", version: string, _state: FormResult, form: FormData,
 ) {
   return runCommand(slug, "attendance", async (tx, context) => {
+    check(isUuid(id) && ["approve", "return", "reopen"].includes(decision), "Choose a valid attendance sheet and action.");
     const tenantId = context.tenant.id;
     const state = decision === "reopen" ? "APPROVED" : "SUBMITTED";
     const sheet = await tx.attendanceSheet.findFirst({ where: { tenantId, id, state } });
-    check(sheet && sheet.updatedAt.toISOString() === version, "This attendance sheet changed. Reload and try again.");
-    check(canReview(context, "attendance", await requiredPerson(tx, context, sheet.employeeId)), "This attendance sheet is outside your review scope.");
+    check(sheet && await canReviewEmployee(tx, context, "attendance", sheet.employeeId),
+      "This attendance sheet is unavailable or no longer in your review queue.");
+    check(sheet.updatedAt.toISOString() === version, "This attendance sheet changed. Reload and try again.");
     const note = bounded(form, "note", "a review reason", 1000, decision !== "approve");
     if (decision === "approve") {
       const end = plusDays(sheet.weekStart, 7);
@@ -94,12 +98,22 @@ export async function reviewAttendance(
   });
 }
 
+export async function decideQueuedAttendance(
+  slug: string, id: string, decision: "approve" | "return", version: string, page: number, state: FormResult, form: FormData,
+) {
+  if (decision !== "approve" && decision !== "return") return { error: "Choose a review decision." };
+  const result = await reviewAttendance(slug, id, decision, version, state, form);
+  if (result.error) return result;
+  redirect(reviewQueueHref(`/w/${slug}/attendance`, page, undefined, decision === "approve" ? "approved" : "returned"));
+}
+
 export async function adjustAttendance(slug: string, id: string, _state: FormResult, form: FormData) {
   return runCommand(slug, "attendance", async (tx, context) => {
+    check(isUuid(id), "Choose a valid attendance sheet.");
     const tenantId = context.tenant.id;
     const sheet = await tx.attendanceSheet.findFirst({ where: { tenantId, id, state: "RETURNED" } });
     check(sheet, "Return this attendance sheet before recording a correction.");
-    check(canReview(context, "attendance", await requiredPerson(tx, context, sheet.employeeId)), "This attendance sheet is outside your review scope.");
+    check(await canReviewEmployee(tx, context, "attendance", sheet.employeeId), "This attendance sheet is outside your review scope.");
     const minutes = numeric(form, "minutes", "a correction in minutes", -1440, 1440);
     check(minutes !== 0, "Enter a nonzero correction.");
     const summary = await summarize(tx, tenantId, sheet.employeeId, sheet.weekStart);

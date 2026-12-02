@@ -131,7 +131,7 @@ export async function applyForVacancy(slug: string, vacancyId: string, form: For
     redirect(`${path}?error=${encodeURIComponent(inputError(error))}`);
   }
   revalidatePath(board(slug));
-  redirect(`${path}?notice=Application%20received.`);
+  redirect(`${path}?submitted=1`);
 }
 
 export async function moveApplication(slug: string, id: string, form: FormData) {

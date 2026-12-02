@@ -1,7 +1,9 @@
-import type { Prisma, TalentReviewKind } from "@prisma/client";
+import type { Prisma, TalentReviewEvaluator, TalentReviewKind } from "@prisma/client";
 import { can } from "@/lib/access";
 import { db } from "@/lib/db";
+import { moduleEmployeeWhere } from "@/lib/module-access";
 import { employeeDate } from "@/lib/presentation";
+import { canReviewSelf, reviewManagerScope, reviewResource } from "./review-access";
 import { changeReviewCycle, createReviewCycle, saveReviewResponse, saveReviewTemplate } from "./review-actions";
 import { readLines, talentContext } from "./server";
 import { Button, Empty, Input, Panel, Select, TalentNotice, TalentPage, TalentStatus, Textbox, staffName, type TalentSearch } from "./ui";
@@ -16,42 +18,59 @@ function answerAt(answers: Prisma.JsonValue | undefined, index: number) {
 }
 
 export async function ReviewWorkspace({ slug, kind, searchParams }: { slug: string; kind: TalentReviewKind; searchParams: TalentSearch }) {
-  const resource = kind === "PULSE" ? "pulse" : "performance";
+  const resource = reviewResource(kind);
   const { workspace, tenantId, manager } = await talentContext(slug, resource);
   const memberId = workspace.membership.employeeId;
-  const [templates, cycles, staff, reviews] = await Promise.all([
+  const hasSelfReview = canReviewSelf(workspace.membership.role.grants, resource);
+  const [visibleSubjects, templates, cycles, staff] = await Promise.all([
+    !manager && memberId ? db.employee.findMany({
+      where: { AND: [{ id: { not: memberId } }, moduleEmployeeWhere(workspace, resource)] }, select: { id: true },
+    }) : [],
     manager ? db.talentReviewTemplate.findMany({ where: { tenantId, kind }, orderBy: [{ name: "asc" }, { version: "desc" }], take: 100 }) : [],
     manager ? db.talentReviewCycle.findMany({
       where: { tenantId, kind }, orderBy: [{ dueDate: "desc" }, { id: "asc" }], take: 100,
       include: { _count: { select: { reviews: true } }, template: { select: { name: true, version: true } } },
     }) : [],
     manager ? db.employee.findMany({ where: { tenantId, status: "ACTIVE" }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }], select: { id: true, firstName: true, lastName: true } }) : [],
-    db.talentReview.findMany({
-      where: {
-        tenantId,
-        cycle: { kind, ...(manager ? {} : { state: { not: "DRAFT" } }) },
-        ...(manager ? {} : memberId ? { OR: [{ employeeId: memberId }, { managerId: memberId }] } : { id: { in: [] } }),
-      },
-      orderBy: [{ cycle: { dueDate: "asc" } }, { id: "asc" }], take: 100,
-      select: { id: true, completedAt: true, employeeId: true, managerId: true, questions: true,
-        cycle: { select: { id: true, name: true, dueDate: true, state: true } },
-        responses: { select: { employeeId: true, evaluator: true, submittedAt: true, updatedAt: true } },
-      },
-    }),
   ]);
+  const reviews = await db.talentReview.findMany({
+    where: {
+      tenantId,
+      cycle: { kind, ...(manager ? {} : { state: { not: "DRAFT" } }) },
+      ...(manager ? {} : { OR: [
+        ...(memberId && hasSelfReview ? [{ employeeId: memberId }] : []),
+        ...(memberId && visibleSubjects.length ? [{ managerId: memberId, employeeId: { in: visibleSubjects.map(({ id }) => id) } }] : []),
+      ] }),
+    },
+    orderBy: [{ cycle: { dueDate: "asc" } }, { id: "asc" }], take: 100,
+    select: { id: true, completedAt: true, employeeId: true, managerId: true, questions: true,
+      cycle: { select: { id: true, name: true, dueDate: true, state: true } },
+      responses: { select: { employeeId: true, evaluator: true, submittedAt: true, updatedAt: true } },
+    },
+  });
   const reviewIds = reviews.map((review) => review.id);
   const names = new Map(staff.map((person) => [person.id, staffName(person)]));
   const missingIds = [...new Set(reviews.map((review) => review.employeeId).filter((id) => !names.has(id)))];
-  const [answers, missingPeople] = await Promise.all([
-    db.talentReviewResponse.findMany({
-      where: { tenantId, reviewId: { in: reviewIds }, OR: [
-        ...(memberId ? [{ employeeId: memberId }] : []),
-        { review: { completedAt: { not: null } } },
-      ] },
-      select: { reviewId: true, evaluator: true, answers: true },
-    }),
+  const assignedSubjects = memberId ? reviews.filter((review) => review.managerId === memberId && review.employeeId !== memberId).map((review) => review.employeeId) : [];
+  const [approvedSubjects, missingPeople] = await Promise.all([
+    assignedSubjects.length && can(workspace, resource, "approve") ? db.employee.findMany({
+      where: { id: { in: [...new Set(assignedSubjects)] }, ...reviewManagerScope(workspace, resource) }, select: { id: true },
+    }) : [],
     missingIds.length > 0 ? db.employee.findMany({ where: { tenantId, id: { in: missingIds } }, select: { id: true, firstName: true, lastName: true } }) : [],
   ]);
+  const approved = new Set(approvedSubjects.map(({ id }) => id));
+  const evaluators = new Map<string, TalentReviewEvaluator>();
+  for (const review of reviews) {
+    if (hasSelfReview && review.employeeId === memberId) evaluators.set(review.id, "EMPLOYEE");
+    else if (review.managerId === memberId && approved.has(review.employeeId)) evaluators.set(review.id, "MANAGER");
+  }
+  const answers = reviewIds.length ? await db.talentReviewResponse.findMany({
+    where: { tenantId, reviewId: { in: reviewIds }, OR: [
+      ...(memberId && evaluators.size ? [{ employeeId: memberId, reviewId: { in: [...evaluators.keys()] } }] : []),
+      { review: { completedAt: { not: null } }, submittedAt: { not: null } },
+    ] },
+    select: { reviewId: true, evaluator: true, answers: true },
+  }) : [];
   for (const person of missingPeople) names.set(person.id, staffName(person));
   const payload = new Map(answers.map((item) => [`${item.reviewId}:${item.evaluator}`, item.answers]));
   const hasCareer = can(workspace, "career", "read");
@@ -76,6 +95,7 @@ export async function ReviewWorkspace({ slug, kind, searchParams }: { slug: stri
                   {staff.map((person) => <label key={person.id}><input type="checkbox" name="participants" value={person.id} /> {staffName(person)}</label>)}
                 </div>
               </fieldset>
+              <label><input type="checkbox" name="allow self only" /> Allow self-evaluations for employees without a reporting manager</label>
             </div>
             <div className="form-actions"><Button>Create cycle draft</Button></div>
           </form>}
@@ -93,7 +113,7 @@ export async function ReviewWorkspace({ slug, kind, searchParams }: { slug: stri
       </Panel>}
       {!reviews.length && <Panel title="Evaluations"><Empty>No evaluations are available.</Empty></Panel>}
       {reviews.map((review) => {
-        const evaluator = !memberId ? null : review.employeeId === memberId ? "EMPLOYEE" : review.managerId === memberId ? "MANAGER" : null;
+        const evaluator = evaluators.get(review.id);
         const own = review.responses.find((response) => response.evaluator === evaluator);
         const draft = evaluator ? payload.get(`${review.id}:${evaluator}`) : undefined;
         const questions = readLines(review.questions);

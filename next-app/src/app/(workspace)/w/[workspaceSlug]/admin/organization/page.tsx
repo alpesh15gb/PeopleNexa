@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { hasTenantGrant } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { identityDeliveryMode } from "@/modules/identity/delivery";
 import { IdentityForm } from "@/modules/identity/identity-form";
 import { entryKey, entryKinds, organizationKind } from "@/modules/identity/organization";
 import { addOrganizationEntry, changeOrganizationEntry, saveOrganizationSettings } from "./actions";
@@ -23,6 +25,8 @@ export default async function OrganizationPage({ params, searchParams }: {
   const kind = typeof section === "string" ? organizationKind(section) ?? "DEPARTMENT" : "DEPARTMENT";
   const field = entryKinds[kind].employeeField;
   const base = `/w/${workspaceSlug}/admin/organization`;
+  const canInvite = hasTenantGrant(context, "invitations", "manage");
+  const mail = identityDeliveryMode();
 
   const [settings, entries, employeeValues] = await Promise.all([
     db.organizationSettings.findUnique({ where: { tenantId } }),
@@ -42,6 +46,21 @@ export default async function OrganizationPage({ params, searchParams }: {
   return (
     <div className="page-stack">
       <header className="page-header"><div><p className="eyebrow">Administration</p><h1>Organization settings</h1><p>Manage your workspace details and employee reference lists.</p></div></header>
+      {canInvite && (
+        <section className="card form-section page-stack" aria-labelledby="employee-access-setup">
+          <div className="section-heading">
+            <h2 id="employee-access-setup">Employee access setup</h2>
+            <Link className="button button-secondary" href={`/w/${workspaceSlug}/admin/invitations`}>Employee invitations</Link>
+          </div>
+          {mail === "configured" ? (
+            <p><strong>Mail service configured.</strong> Send an invitation to an approved test address and confirm receipt before inviting your team.</p>
+          ) : mail === "development" ? (
+            <p><strong>Local test mailbox.</strong> Invitation and password reset messages are saved on this computer.</p>
+          ) : (
+            <p><strong>Mail setup required.</strong> Ask your deployment administrator to configure the mail service so employees can receive invitations and reset links.</p>
+          )}
+        </section>
+      )}
       <section className="card form-section">
         <h2>Workspace details</h2>
         <IdentityForm action={saveOrganizationSettings} submitLabel="Save settings">

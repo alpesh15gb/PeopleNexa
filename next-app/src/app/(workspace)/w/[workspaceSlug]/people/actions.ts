@@ -170,7 +170,7 @@ export async function saveEmployee(
       const error = await reportingManagerError(tx, context, employeeId, requestedManagerId);
       if (error) return issue({ managerId: error });
     }
-    const managerData = changeManager ? { managerId: requestedManagerId } : {};
+    const managerData = changeManager ? { managerId: requestedManagerId, reportingGroup: null } : {};
 
     let id: string;
     if (employeeId) {

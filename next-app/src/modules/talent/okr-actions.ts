@@ -3,7 +3,8 @@
 import { Prisma } from "@prisma/client";
 import { hasTenantGrant, type WorkspaceContext } from "@/lib/access";
 import { goalReturnQuery } from "./goal-filters";
-import { audit, ensure, field, idField, integer, talentAction, validId, type TalentTransaction } from "./server";
+import { isEditableGoal } from "./goal-lifecycle";
+import { audit, ensure, field, idField, integer, personFor, talentAction, validId, type TalentTransaction } from "./server";
 
 function measure(form: FormData, name: "baseline" | "target" | "current") {
   const value = field(form, name, 20);
@@ -19,16 +20,34 @@ async function ownedObjective(tx: TalentTransaction, workspace: WorkspaceContext
   ensure(canManage || employeeId, "This objective is unavailable.");
   const goal = await tx.goal.findFirst({
     where: { id: goalId, tenantId, isObjective: true, ...(!canManage && employeeId ? { employeeId } : {}) },
-    select: { id: true, tenantId: true, state: true },
+    select: { id: true, tenantId: true, employeeId: true, state: true, version: true, progress: true },
   });
   ensure(goal, "This objective is unavailable.");
+  await personFor(tx, workspace, "goals", goal.employeeId);
   return goal;
+}
+
+async function touchObjective(tx: TalentTransaction, goal: Awaited<ReturnType<typeof ownedObjective>>, progress?: number) {
+  const updated = await tx.goal.updateMany({
+    where: { id: goal.id, tenantId: goal.tenantId, state: goal.state, version: goal.version },
+    data: { progress, version: { increment: 1 } },
+  });
+  ensure(updated.count === 1, "This objective changed. Reload and try again.");
+}
+
+function recordDefinitionChange(tx: TalentTransaction, workspace: WorkspaceContext, goal: Awaited<ReturnType<typeof ownedObjective>>,
+  action: "EDIT_KEY_RESULT" | "ADD_KEY_RESULT" | "REMOVE_KEY_RESULT", title: string) {
+  return tx.goalUpdate.create({
+    data: {
+      tenantId: goal.tenantId, goalId: goal.id, actorId: workspace.user.id, action, progress: goal.progress, note: title,
+    },
+  });
 }
 
 export async function saveKeyResult(slug: string, goalId: string, form: FormData) {
   await talentAction(slug, "goals", `/w/${slug}/goals`, async (tx, workspace) => {
     const goal = await ownedObjective(tx, workspace, goalId);
-    ensure(goal.state === "DRAFT" || goal.state === "REJECTED", "Key result definitions can be changed before approval.");
+    ensure(isEditableGoal(goal.state), "Key result definitions can be changed in draft or after a return.");
     const title = field(form, "title", 120);
     const unit = field(form, "unit", 40);
     const baseline = measure(form, "baseline");
@@ -42,33 +61,42 @@ export async function saveKeyResult(slug: string, goalId: string, form: FormData
       const version = integer(form, "version", 1, 2147483646);
       const result = await tx.goalKeyResult.updateMany({ where: { ...scope, id, version }, data: { ...data, version: { increment: 1 } } });
       ensure(result.count === 1, "This key result changed. Reload and try again.");
+      await touchObjective(tx, goal);
+      await recordDefinitionChange(tx, workspace, goal, "EDIT_KEY_RESULT", title);
       await audit(tx, workspace, "Goal", goalId, "EDIT_KEY_RESULT", "Edited a key result definition.");
       return "Key result updated.";
     }
     ensure(await tx.goalKeyResult.count({ where: scope }) < 20, "An objective can have up to 20 key results.");
     await tx.goalKeyResult.create({ data: { ...scope, ...data } });
+    await touchObjective(tx, goal);
+    await recordDefinitionChange(tx, workspace, goal, "ADD_KEY_RESULT", title);
     await audit(tx, workspace, "Goal", goalId, "ADD_KEY_RESULT", "Added a key result to an objective.");
     return "Key result added.";
-  }, [], goalReturnQuery(form));
+  }, [`/w/${slug}/goals/${goalId}`], goalReturnQuery(form));
 }
 
 export async function removeKeyResult(slug: string, goalId: string, form: FormData) {
   await talentAction(slug, "goals", `/w/${slug}/goals`, async (tx, workspace) => {
     const goal = await ownedObjective(tx, workspace, goalId);
-    ensure(goal.state === "DRAFT" || goal.state === "REJECTED", "Key result definitions can be changed before approval.");
+    ensure(isEditableGoal(goal.state), "Key result definitions can be changed in draft or after a return.");
     const id = idField(form, "id")!;
     const version = integer(form, "version", 1, 2147483646);
-    const removed = await tx.goalKeyResult.deleteMany({ where: { id, goalId: goal.id, tenantId: goal.tenantId, version } });
+    const scope = { id, goalId: goal.id, tenantId: goal.tenantId, version };
+    const result = await tx.goalKeyResult.findFirst({ where: scope, select: { title: true } });
+    ensure(result, "This key result changed. Reload and try again.");
+    const removed = await tx.goalKeyResult.deleteMany({ where: scope });
     ensure(removed.count === 1, "This key result changed. Reload and try again.");
+    await touchObjective(tx, goal);
+    await recordDefinitionChange(tx, workspace, goal, "REMOVE_KEY_RESULT", result.title);
     await audit(tx, workspace, "Goal", goalId, "REMOVE_KEY_RESULT", "Removed a draft key result.");
     return "Key result removed.";
-  }, [], goalReturnQuery(form));
+  }, [`/w/${slug}/goals/${goalId}`], goalReturnQuery(form));
 }
 
 export async function checkInKeyResult(slug: string, goalId: string, form: FormData) {
   await talentAction(slug, "goals", `/w/${slug}/goals`, async (tx, workspace) => {
     const goal = await ownedObjective(tx, workspace, goalId);
-    ensure(goal.state === "APPROVED" || goal.state === "COMPLETE", "The objective must be approved before check-ins.");
+    ensure(goal.state === "APPROVED", "Check-ins are available only for active objectives.");
     const id = idField(form, "id")!;
     const version = integer(form, "version", 1, 2147483646);
     const current = measure(form, "current");
@@ -85,19 +113,17 @@ export async function checkInKeyResult(slug: string, goalId: string, form: FormD
     const results = await tx.goalKeyResult.findMany({ where: scope, select: { baseline: true, current: true, target: true, weight: true } });
     let weighted = new Prisma.Decimal(0);
     let weights = 0;
-    let complete = true;
     for (const keyResult of results) {
-      const fraction = keyResult.current.minus(keyResult.baseline).div(keyResult.target.minus(keyResult.baseline));
+      const range = keyResult.target.minus(keyResult.baseline);
+      const fraction = range.isZero() ? new Prisma.Decimal(0) : keyResult.current.minus(keyResult.baseline).div(range);
       const progress = Prisma.Decimal.min(1, Prisma.Decimal.max(0, fraction));
       weighted = weighted.plus(progress.times(keyResult.weight));
       weights += keyResult.weight;
-      complete &&= progress.eq(1);
     }
-    const progress = complete ? 100 : Math.min(99, weighted.times(100).div(weights).floor().toNumber());
-    const state = complete ? "COMPLETE" : "APPROVED";
-    await tx.goal.update({ where: { id: goal.id, tenantId: goal.tenantId }, data: { progress, state } });
+    const progress = weights > 0 ? weighted.times(100).div(weights).floor().toNumber() : 0;
+    await touchObjective(tx, goal, progress);
     await tx.goalUpdate.create({ data: { tenantId: goal.tenantId, goalId: goal.id, actorId: workspace.user.id, action: "KEY_RESULT_CHECK_IN", progress, note } });
     await audit(tx, workspace, "Goal", goalId, "KEY_RESULT_CHECK_IN", `Recorded a key result check-in at ${progress}% objective progress.`);
-    return complete ? "Check-in saved. The objective is complete." : "Check-in saved.";
-  }, [], goalReturnQuery(form));
+    return progress === 100 ? "Check-in saved. All targets are met." : "Check-in saved.";
+  }, [`/w/${slug}/home`, `/w/${slug}/goals/${goalId}`], goalReturnQuery(form));
 }

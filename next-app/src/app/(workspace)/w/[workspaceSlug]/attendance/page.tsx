@@ -3,17 +3,25 @@ import {
   canReview, canSubmit, displayDay, displayInstant, displayMinutes, getModule, isoDate, personName, plusDays, readStaff, weekStart,
 } from "@/modules/workforce/common";
 import { adjustAttendance, punch, reviewAttendance, submitAttendance } from "@/modules/workforce/attendance-actions";
+import { AttendanceReviewQueue } from "@/modules/workforce/attendance-review";
 import { WorkforceForm } from "@/modules/workforce/form";
+import { reviewQueueHref, type ReviewSearch } from "@/modules/workforce/review-queue";
 import { Empty, Field, Panel, Status, WorkforceHeader } from "@/modules/workforce/view";
 
-export default async function AttendancePage({ params }: { params: Promise<{ workspaceSlug: string }> }) {
+export default async function AttendancePage({ params, searchParams }: {
+  params: Promise<{ workspaceSlug: string }>;
+  searchParams: Promise<ReviewSearch>;
+}) {
   const { workspaceSlug: slug } = await params;
   const context = await getModule(slug, "attendance");
+  const query = await searchParams;
+  if (query.queue === "review") return <AttendanceReviewQueue context={context} query={query} />;
   const tenantId = context.tenant.id;
   const self = context.membership.employeeId;
   const staff = await readStaff(context, "attendance");
   const staffById = new Map(staff.map((person) => [person.id, person]));
   const canClock = canSubmit(context, "attendance");
+  const reviewsTeam = staff.some((person) => canReview(context, "attendance", person));
   const [events, sheets, adjustments] = await Promise.all([
     self && canClock ? db.clockEvent.findMany({ where: { tenantId, employeeId: self },
       orderBy: [{ occurredAt: "desc" }, { id: "desc" }], take: 20 }) : [],
@@ -24,9 +32,12 @@ export default async function AttendancePage({ params }: { params: Promise<{ wor
   ]);
   const inProgress = events[0]?.kind === "IN";
   const latestClosedWeek = plusDays(weekStart(new Date()), -7);
+  const path = `/w/${slug}/attendance`;
   return <div className="page-stack">
-    <WorkforceHeader area="Workforce" title="Attendance" description="Clock working time and submit a weekly attendance snapshot for review."
-      links={[{ label: "Historical attendance", href: `/w/${context.tenant.slug}/attendance/history` }]} />
+    <WorkforceHeader area="Workforce" title="Clock & attendance"
+      description={canClock ? "Clock in or out, track your punches, and submit a week for review." : "See weekly hours and review team attendance."}
+      links={[...(reviewsTeam ? [{ label: "Needs my review", href: reviewQueueHref(path) }] : []),
+        { label: "Historical attendance", href: `${path}/history` }]} />
     {canClock && <>
       <Panel title={inProgress ? "Clocked in" : "Clocked out"}>
         {events[0] && <p className="muted">Last punch {displayInstant(events[0].occurredAt)} UTC</p>}
@@ -45,7 +56,7 @@ export default async function AttendancePage({ params }: { params: Promise<{ wor
     <section className="card" aria-labelledby="attendance-sheets">
       <div className="section-heading"><h2 id="attendance-sheets">Attendance sheets</h2></div>
       {sheets.length ? <div className="table-wrap"><table className="data-table">
-        <thead><tr><th scope="col">Employee</th><th scope="col">Week starting</th><th scope="col">Submitted time</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
+        <thead><tr><th scope="col">Employee</th><th scope="col">Week starting</th><th scope="col">Recorded time</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
         <tbody>{sheets.map((sheet) => {
           const review = canReview(context, "attendance", staffById.get(sheet.employeeId));
           const corrections = adjustments.filter((item) => item.employeeId === sheet.employeeId && isoDate(item.weekStart) === isoDate(sheet.weekStart));

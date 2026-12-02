@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 
 import { completeRequiredPasswordChange } from "@/lib/auth";
+import { signInHref } from "@/lib/sign-in-destination";
 import { isPrismaError } from "@/modules/identity/security";
 import { readNewPassword, type IdentityFormState } from "@/modules/identity/validation";
 
@@ -14,5 +15,5 @@ export async function changeRequiredPassword(_: IdentityFormState, data: FormDat
     throw error;
   });
   if ("error" in changed) return { error: changed.error };
-  redirect("/login?passwordChanged=1");
+  redirect(signInHref(data.get("next"), true));
 }

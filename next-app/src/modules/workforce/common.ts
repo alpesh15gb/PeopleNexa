@@ -142,6 +142,7 @@ export async function runCommand(
   slug: string,
   module: WorkforceModule,
   callback: (tx: Tx, context: WorkspaceContext) => Promise<string>,
+  detailId?: string,
 ): Promise<FormResult> {
   const session = await getModule(slug, module);
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -156,7 +157,9 @@ export async function runCommand(
         check(can(context, module, "read") || canManage(context, module), "Your module access changed. Reload and try again.");
         return callback(tx, context);
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      revalidatePath(`/w/${slug}/${module}`);
+      const modulePath = `/w/${slug}/${module}`;
+      revalidatePath(modulePath);
+      if (detailId) revalidatePath(`${modulePath}/${detailId}`);
       revalidatePath(`/w/${slug}/home`);
       revalidatePath(`/w/${slug}/inbox`);
       refresh();

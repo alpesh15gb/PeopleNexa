@@ -90,7 +90,7 @@ fi
 cat "$backup/core-result.json" "$backup/operations-result.json"
 
 bash ./sync-vps-attendance.sh 45
-"${compose[@]}" up -d --wait --wait-timeout 100 app
+"${compose[@]}" up -d --wait --wait-timeout 100 app report-worker
 curl --fail --silent --show-error --max-time 10 http://127.0.0.1:3012/api/health | grep -Fx '{"status":"ok"}'
 curl --fail --silent --show-error --max-time 10 http://127.0.0.1:3012/login | grep -F 'People Nexa' >/dev/null
 printf '%s\n' "$backup" > .stage-complete

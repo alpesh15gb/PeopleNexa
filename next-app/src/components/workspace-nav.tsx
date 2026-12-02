@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Boxes, BriefcaseBusiness, Building2, CalendarDays, CalendarRange, ChartColumn, ClipboardList, Clock3, GraduationCap, Inbox, LayoutDashboard, ListChecks, MailPlus, Menu, MessageSquareText, Plug, ShieldCheck, Target, UsersRound, Wallet, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { productLogo, productName } from "@/lib/brand";
 import type { WorkspaceDestination, WorkspaceIcon, WorkspaceSubpage } from "@/lib/workspace-navigation";
 
@@ -16,6 +16,7 @@ const icons: Record<WorkspaceIcon, typeof LayoutDashboard> = {
   audit: ClipboardList,
   leave: CalendarDays,
   time: Clock3,
+  timesheet: ClipboardList,
   roster: CalendarRange,
   request: ListChecks,
   recruiting: BriefcaseBusiness,
@@ -93,8 +94,10 @@ function NavigationPanel({
 export function WorkspaceNav(props: WorkspaceNavProps) {
   const drawer = useRef<HTMLDialogElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const [menuReady, setMenuReady] = useState(false);
 
   useEffect(() => {
+    setMenuReady(true);
     const mode = window.matchMedia("(max-width: 790px)");
     const closeDesktop = (event: MediaQueryListEvent) => {
       if (!event.matches) drawer.current?.close();
@@ -106,6 +109,7 @@ export function WorkspaceNav(props: WorkspaceNavProps) {
   return <>
     <button ref={toggle} id="workspace-menu-toggle" type="button" className="workspace-menu-toggle icon-button"
       aria-haspopup="dialog" aria-controls="workspace-mobile-menu" aria-label="Open workspace menu"
+      disabled={!menuReady}
       onClick={() => drawer.current?.showModal()}>
       <Menu size={21} aria-hidden />
     </button>
@@ -118,11 +122,11 @@ export function WorkspaceNav(props: WorkspaceNavProps) {
 }
 
 export function WorkspaceSection({
-  base, ownEmployeeId, canReadPeople, destinations, subpages,
+  base, ownEmployeeId, showDirectory, destinations, subpages,
 }: {
   base: string;
   ownEmployeeId: string | null;
-  canReadPeople: boolean;
+  showDirectory: boolean;
   destinations: WorkspaceDestination[];
   subpages: WorkspaceSubpage[];
 }) {
@@ -131,18 +135,19 @@ export function WorkspaceSection({
   const hierarchy = path === `${base}/people/hierarchy`;
   const active = destinations.find(({ href }) => path === href || path.startsWith(`${href}/`));
   const isOwnProfile = Boolean(ownEmployeeId && path === `${base}/people/${ownEmployeeId}`);
+  const homeLabel = destinations.find((destination) => destination.icon === "dashboard")?.label ?? "Dashboard";
   const links = active && active.section !== "Workspace"
     ? [
-        { label: "Dashboard", href: `${base}/home`, active: false },
+        { label: homeLabel, href: `${base}/home`, active: false },
         { label: active.label, href: active.href, active: !subpages.some((item) => item.href === path) },
         ...subpages.filter((item) => item.parent === active.href).map((item) => ({ label: item.label, href: item.href, active: path === item.href })),
       ]
     : [
-        { label: "Overview", href: `${base}/home`, active: path.endsWith("/home") },
+        { label: homeLabel === "Dashboard" ? "Overview" : homeLabel, href: `${base}/home`, active: path === `${base}/home` },
         { label: "Inbox", href: `${base}/inbox`, active: path.endsWith("/inbox") },
-        ...(canReadPeople ? [{ label: "Employee directory", href: `${base}/people`, active: people && !isOwnProfile && !hierarchy }] : []),
-        ...(canReadPeople ? [{ label: "Company hierarchy", href: `${base}/people/hierarchy`, active: hierarchy }] : []),
-        ...(canReadPeople && ownEmployeeId ? [{ label: "My profile", href: `${base}/me`, active: isOwnProfile }] : []),
+        ...(showDirectory ? [{ label: "Employee directory", href: `${base}/people`, active: people && !isOwnProfile && !hierarchy }] : []),
+        ...(showDirectory ? [{ label: "Company hierarchy", href: `${base}/people/hierarchy`, active: hierarchy }] : []),
+        ...(ownEmployeeId ? [{ label: "My profile", href: `${base}/me`, active: isOwnProfile }] : []),
       ];
 
   return (
@@ -157,7 +162,7 @@ export function WorkspaceSection({
 export function WorkspaceSectionTitle({ destinations }: { destinations: WorkspaceDestination[] }) {
   const path = usePathname();
   const active = destinations.find(({ href }) => path === href || path.startsWith(`${href}/`));
-  const title = active?.icon === "people"
+  const title = active?.icon === "people" && active.label === "People"
     ? path === `${active.href}/hierarchy` ? "Company hierarchy" : "Employee Management"
     : active?.label ?? "Workspace";
   return (

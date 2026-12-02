@@ -1,59 +1,100 @@
 "use server";
 
 import type { PeriodState } from "@prisma/client";
+import { redirect } from "next/navigation";
+import { moduleEmployeeWhere } from "@/lib/module-access";
 import {
-  audit, bounded, canManage, canReview, check, dayField, field, numeric, ownEmployee, periodStart,
-  plusDays, recordId, requiredPerson, runCommand, type FormResult,
+  audit, bounded, canManage, canReview, check, dayField, field, isUuid, ownEmployee,
+  plusDays, recordId, requiredPerson, runCommand, weekStart, type FormResult, type Tx,
 } from "./common";
+import { currentWorkDate, timeEntryFields, timeEntryMinutes, timeEntryRevision, type TimeEntryFormResult } from "./timesheet-entries";
+import { timesheetListHref, type TimesheetFilters } from "./timesheet-queue";
+
+async function timesheetToday(tx: Tx, tenantId: string) {
+  const settings = await tx.organizationSettings.findUnique({ where: { tenantId }, select: { timeZone: true } });
+  return currentWorkDate(settings?.timeZone ?? "UTC");
+}
 
 export async function createTimesheet(slug: string, _state: FormResult, form: FormData) {
-  return runCommand(slug, "time", async (tx, context) => {
+  const result = await runCommand(slug, "time", async (tx, context) => {
     const employeeId = ownEmployee(context, "time");
     const tenantId = context.tenant.id;
     await requiredPerson(tx, context, employeeId);
-    const monday = periodStart(form);
-    check(monday <= new Date(), "Choose a current or past week.");
+    const monday = weekStart(dayField(form, "weekStart", "date in the week"));
+    const today = await timesheetToday(tx, tenantId);
+    check(monday <= today, "Choose a current or past week.");
     const existing = await tx.timesheet.findUnique({ where: { tenantId_employeeId_weekStart: { tenantId, employeeId, weekStart: monday } } });
-    check(!existing, "You already have a timesheet for that week. Open it in the list below.");
+    if (existing) return existing.id;
     const sheet = await tx.timesheet.create({ data: { tenantId, employeeId, weekStart: monday } });
     await audit(tx, context, "Timesheet", sheet.id, "create", "Timesheet draft opened");
-    return "Draft created. Open it below to add your hours.";
+    return sheet.id;
   });
+  if (result.message && isUuid(result.message)) redirect(`${timesheetListHref(slug)}/${result.message}`);
+  return result;
 }
 
-export async function addTimeEntry(slug: string, sheetId: string, _state: FormResult, form: FormData) {
-  return runCommand(slug, "time", async (tx, context) => {
+export async function addTimeEntry(slug: string, sheetId: string, previous: TimeEntryFormResult, form: FormData) {
+  return saveTimeEntry(slug, sheetId, previous, form);
+}
+
+export async function editTimeEntry(slug: string, sheetId: string, entryId: string, revision: string, previous: TimeEntryFormResult, form: FormData) {
+  return saveTimeEntry(slug, sheetId, previous, form, { entryId, revision });
+}
+
+async function saveTimeEntry(slug: string, sheetId: string, previous: TimeEntryFormResult, form: FormData, edit?: { entryId: string; revision: string }): Promise<TimeEntryFormResult> {
+  const result = await runCommand(slug, "time", async (tx, context) => {
     const tenantId = context.tenant.id;
+    check(isUuid(sheetId) && (!edit || isUuid(edit.entryId)), "Choose a valid time entry.");
     const sheet = await tx.timesheet.findFirst({ where: { tenantId, id: sheetId, employeeId: ownEmployee(context, "time") } });
     check(sheet && (sheet.state === "DRAFT" || sheet.state === "RETURNED"), "This timesheet cannot be edited.");
+    const existing = edit ? await tx.timeEntry.findFirst({ where: { tenantId, timesheetId: sheetId, id: edit.entryId } }) : null;
+    if (edit) {
+      check(existing && timeEntryRevision(existing) === edit.revision, "This entry changed. Reload the page before editing it.");
+    }
+
     const date = dayField(form, "date", "work date");
-    check(date >= sheet.weekStart && date < plusDays(sheet.weekStart, 7) && date <= new Date(), "Choose a current or past date within this timesheet.");
+    const today = await timesheetToday(tx, tenantId);
+    check(date >= sheet.weekStart && date < plusDays(sheet.weekStart, 7) &&
+      (date <= today || date.getTime() === existing?.date.getTime()), "Choose a current or past date within this timesheet.");
     const projectId = field(form, "projectId") ? recordId(form, "projectId") : null;
-    if (projectId) {
+    if (projectId && projectId !== existing?.projectId) {
       const project = await tx.workProject.findFirst({ where: { tenantId, id: projectId, active: true }, select: { id: true } });
       check(project, "Choose an active project or a common activity.");
     }
     const activity = bounded(form, "activity", "an activity", 120);
     const comment = bounded(form, "comment", "a comment", 1000, false);
-    const minutes = numeric(form, "minutes", "minutes worked", 1, 1440);
-    const previous = await tx.timeEntry.findMany({ where: { tenantId, timesheetId: sheetId, date }, select: { minutes: true, projectId: true, activity: true } });
-    check(!previous.some((entry) => entry.projectId === projectId && entry.activity.toLowerCase() === activity.toLowerCase()), "An entry already exists for this day and activity. Remove it before replacing it.");
+    const minutes = timeEntryMinutes(form);
+    check(minutes !== null, "Enter between 1 minute and 24 hours. The minutes field accepts 0–59.");
+    const previous = await tx.timeEntry.findMany({
+      where: { tenantId, timesheetId: sheetId, date, ...(existing ? { id: { not: existing.id } } : {}) },
+      select: { minutes: true, projectId: true, activity: true },
+    });
+    check(!previous.some((entry) => entry.projectId === projectId && entry.activity.toLowerCase() === activity.toLowerCase()),
+      "This activity is already recorded for the selected day and project. Edit the existing entry to change its hours.");
     check(previous.reduce((sum, entry) => sum + entry.minutes, 0) + minutes <= 1440, "One day cannot contain more than 24 hours.");
-    await tx.timeEntry.create({ data: { tenantId, timesheetId: sheetId, date, projectId, activity, comment, minutes } });
-    await audit(tx, context, "Timesheet", sheetId, "record_time", "Timesheet entry added");
-    return "Time entry recorded.";
-  });
+    const content = { date, projectId, activity, comment, minutes };
+    if (existing) {
+      await tx.timeEntry.update({ where: { id: existing.id, tenantId, timesheetId: sheetId }, data: content });
+      await audit(tx, context, "Timesheet", sheetId, "edit_time", "Timesheet entry updated");
+    } else {
+      await tx.timeEntry.create({ data: { tenantId, timesheetId: sheetId, ...content } });
+      await audit(tx, context, "Timesheet", sheetId, "record_time", "Timesheet entry added");
+    }
+    return existing ? "Time entry updated." : "Time entry recorded.";
+  }, sheetId);
+  return { ...result, attempt: (previous?.attempt ?? 0) + 1, fields: result.error ? timeEntryFields(form) : undefined };
 }
 
 export async function removeTimeEntry(slug: string, sheetId: string, entryId: string, _state: FormResult, _form: FormData) {
   return runCommand(slug, "time", async (tx, context) => {
+    check(isUuid(sheetId) && isUuid(entryId), "Choose a valid time entry.");
     const where = { id: entryId, tenantId: context.tenant.id, timesheetId: sheetId,
       timesheet: { employeeId: ownEmployee(context, "time"), state: { in: ["DRAFT", "RETURNED"] as PeriodState[] } } };
     const result = await tx.timeEntry.deleteMany({ where });
     check(result.count === 1, "This entry is unavailable or the timesheet is locked.");
     await audit(tx, context, "Timesheet", sheetId, "remove_time", "Timesheet entry removed");
     return "Time entry removed.";
-  });
+  }, sheetId);
 }
 
 export async function changeTimesheet(
@@ -61,6 +102,7 @@ export async function changeTimesheet(
 ) {
   return runCommand(slug, "time", async (tx, context) => {
     const tenantId = context.tenant.id;
+    check(isUuid(sheetId) && ["SUBMITTED", "APPROVED", "RETURNED"].includes(target), "Choose a valid timesheet action.");
     const sheet = await tx.timesheet.findFirst({ where: { tenantId, id: sheetId }, include: { _count: { select: { entries: true } } } });
     check(sheet, "Timesheet unavailable.");
     const person = await requiredPerson(tx, context, sheet.employeeId);
@@ -69,6 +111,12 @@ export async function changeTimesheet(
       check(sheet._count.entries > 0, "Add at least one time entry before submitting.");
     } else {
       check(canReview(context, "time", person) && sheet.state === "SUBMITTED", "This sheet is outside your review scope or already decided.");
+      if (!canManage(context, "time")) {
+        const visible = await tx.employee.findFirst({
+          where: { AND: [{ id: person.id }, moduleEmployeeWhere(context, "time")] }, select: { id: true },
+        });
+        check(visible, "This sheet is outside your review scope or already decided.");
+      }
     }
     const note = bounded(form, "note", "a review note", 1000, target === "RETURNED");
     const result = await tx.timesheet.updateMany({ where: { tenantId, id: sheetId, state: sheet.state },
@@ -79,7 +127,18 @@ export async function changeTimesheet(
     const verb = target === "SUBMITTED" ? "submitted" : target === "APPROVED" ? "approved" : "returned";
     await audit(tx, context, "Timesheet", sheetId, verb, `Timesheet ${verb}`);
     return `Timesheet ${verb}.`;
-  });
+  }, sheetId);
+}
+
+export async function reviewTimesheet(
+  slug: string, sheetId: string, target: "APPROVED" | "RETURNED", filters: TimesheetFilters, previous: FormResult, form: FormData,
+) {
+  if (target !== "APPROVED" && target !== "RETURNED") return { error: "Choose a valid timesheet action." };
+  const result = await changeTimesheet(slug, sheetId, target, previous, form);
+  if (result.message) {
+    redirect(timesheetListHref(slug, { ...filters, queue: "review" }, target === "APPROVED" ? "approved" : "returned"));
+  }
+  return result;
 }
 
 export async function createProject(slug: string, _state: FormResult, form: FormData) {
@@ -89,5 +148,18 @@ export async function createProject(slug: string, _state: FormResult, form: Form
     const record = await tx.workProject.create({ data: { tenantId: context.tenant.id, name } });
     await audit(tx, context, "WorkProject", record.id, "create", "Timesheet project added");
     return "Project added.";
+  });
+}
+
+export async function setProjectActive(slug: string, projectId: string, active: boolean, _state: FormResult, _form: FormData) {
+  return runCommand(slug, "time", async (tx, context) => {
+    check(canManage(context, "time"), "You cannot configure projects.");
+    check(isUuid(projectId) && typeof active === "boolean", "Choose a valid project action.");
+    const result = await tx.workProject.updateMany({
+      where: { tenantId: context.tenant.id, id: projectId, active: !active }, data: { active },
+    });
+    check(result.count === 1, "This project changed. Reload to see its status.");
+    await audit(tx, context, "WorkProject", projectId, active ? "restore" : "archive", active ? "Timesheet project restored" : "Timesheet project archived");
+    return active ? "Project restored." : "Project archived.";
   });
 }

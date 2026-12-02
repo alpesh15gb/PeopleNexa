@@ -5,9 +5,14 @@ import { can, employeeWhere, hasTenantGrant, ownProfileEmployeeId } from "@/lib/
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { employeeDate, employeeStatus, initials } from "@/lib/presentation";
+import { workspaceHomeTitle } from "@/lib/workspace-navigation";
 import { workspaceInbox } from "@/modules/inbox";
+import { canSubmit } from "@/modules/workforce/common";
 
-export const metadata: Metadata = { title: "Dashboard" };
+export async function generateMetadata({ params }: { params: Promise<{ workspaceSlug: string }> }): Promise<Metadata> {
+  const { workspaceSlug } = await params;
+  return { title: workspaceHomeTitle(await requireWorkspace(workspaceSlug)) };
+}
 
 const monthFormat = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 const numberFormat = new Intl.NumberFormat("en-US");
@@ -23,6 +28,46 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
   const { workspaceSlug } = await params;
   const workspace = await requireWorkspace(workspaceSlug);
   const base = `/w/${workspace.tenant.slug}`;
+  const title = workspaceHomeTitle(workspace);
+  const greeting = `Welcome back, ${workspace.user.name.trim().split(/\s+/)[0]}.`;
+  if (title !== "Dashboard") {
+    const teamOverview = title === "Team overview";
+    const myTimesheets = canSubmit(workspace, "time");
+    const inbox = await workspaceInbox(workspace);
+    const primary = teamOverview
+      ? { label: "Open inbox", href: `${base}/inbox` }
+      : myTimesheets
+        ? { label: "Open my timesheets", href: `${base}/time` }
+        : { label: "Open inbox", href: `${base}/inbox` };
+    const shortcuts = [
+      ...(teamOverview ? [{ label: "Team directory", href: `${base}/people` }] : []),
+      ...(teamOverview && myTimesheets ? [{ label: "My timesheets", href: `${base}/time` }] : []),
+      ...(canSubmit(workspace, "leave") ? [{ label: "My leave", href: `${base}/leave` }] : []),
+      ...(canSubmit(workspace, "attendance") ? [{ label: "Clock & attendance", href: `${base}/attendance` }] : []),
+      ...(ownProfileEmployeeId(workspace) ? [{ label: "My profile", href: `${base}/me` }] : []),
+    ];
+    return (
+      <div className="page-stack dashboard">
+        <header className="page-header dashboard-header">
+          <div><p className="eyebrow">{workspace.tenant.name}</p><h1>{title}</h1><p>{greeting}</p></div>
+          <div className="header-actions"><Link className="button button-primary" href={primary.href}>{primary.label}</Link></div>
+        </header>
+        <section className="card dashboard-panel">
+          <div className="panel-heading">
+            <div><h2>My actions</h2><p>Approvals and tasks assigned to you</p></div>
+            {primary.href !== `${base}/inbox` && <Link className="button button-secondary" href={`${base}/inbox`}>Open inbox</Link>}
+          </div>
+          {inbox.length > 0
+            ? <ul className="activity-list">{inbox.map((item) => <li key={item.href}><Link href={item.href}>{item.label}</Link><span className="badge badge-active">{item.count}</span></li>)}</ul>
+            : <p className="panel-empty">You're all caught up.</p>}
+        </section>
+        {shortcuts.length > 0 && <section className="card quick-access" aria-labelledby="quick-access-heading">
+          <h2 id="quick-access-heading">Quick access</h2>
+          {shortcuts.map(({ label, href }) => <Link key={href} className="button button-secondary" href={href}>{label}</Link>)}
+        </section>}
+      </div>
+    );
+  }
   const scope = employeeWhere(workspace);
   const today = new Date();
   const months = lastSixMonths(today);
@@ -74,7 +119,7 @@ export default async function Dashboard({ params }: { params: Promise<{ workspac
         <div>
           <p className="eyebrow">{workspace.tenant.name}</p>
           <h1>People overview</h1>
-          <p>Welcome back, {workspace.user.name.trim().split(/\s+/)[0]}.</p>
+          <p>{greeting}</p>
         </div>
         {canAdd && (
           <div className="header-actions">

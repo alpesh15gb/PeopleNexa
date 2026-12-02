@@ -18,6 +18,34 @@ type Hierarchy = {
   depth: Map<string, number>;
 };
 
+export type ChartBranch<Person extends HierarchyEmployee> = {
+  person: Person;
+  children: ChartBranch<Person>[];
+};
+
+export function chartPreview<Person extends HierarchyEmployee>(
+  person: Person, nodes: ReadonlyMap<string, Person>, reports: ReadonlyMap<string, string[]>, levels: number,
+) {
+  const root: ChartBranch<Person> = { person, children: [] };
+  const queue = [{ branch: root, level: 1 }];
+  const visited = new Set([person.id]);
+  for (let index = 0; index < queue.length; index++) {
+    const { branch, level } = queue[index];
+    if (level >= levels) continue;
+    const branchLimit = index === 0 ? 8 : 4;
+    for (const id of reports.get(branch.person.id) ?? []) {
+      if (branch.children.length >= branchLimit || queue.length >= 72) break;
+      const child = nodes.get(id);
+      if (!child || visited.has(id)) continue;
+      const childBranch: ChartBranch<Person> = { person: child, children: [] };
+      branch.children.push(childBranch);
+      queue.push({ branch: childBranch, level: level + 1 });
+      visited.add(id);
+    }
+  }
+  return root;
+}
+
 function cycleMembers(byId: ReadonlyMap<string, HierarchyEmployee>) {
   const completed = new Set<string>();
   const members = new Set<string>();

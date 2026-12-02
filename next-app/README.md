@@ -43,7 +43,7 @@ The demo hint appears on sign-in when `SHOW_DEMO_LOGIN=1`. Keep demo accounts an
 
 ## Local delivery and workers
 
-The development mailbox writes invitations and reset messages to `%USERPROFILE%\.people-nexa\dev-mail` on Windows. Treat this folder as private. For production delivery, set `PEOPLE_NEXA_ORIGIN` to the app's HTTPS origin and configure `IDENTITY_MAIL_WEBHOOK_URL` and `IDENTITY_MAIL_WEBHOOK_TOKEN` for your email service.
+The development mailbox writes invitations and reset messages to `%USERPROFILE%\.people-nexa\dev-mail` on Windows. Set `PEOPLE_NEXA_DEV_MAIL_DIR` to give an isolated local test instance its own mailbox. Treat these folders as private. For production delivery, set `PEOPLE_NEXA_ORIGIN` to the app's HTTPS origin and configure `IDENTITY_MAIL_WEBHOOK_URL` and `IDENTITY_MAIL_WEBHOOK_TOKEN` for your email service.
 
 On-demand reports start processing after the request completes. Run `npm run reports:run` for one scheduled worker pass or `npm run reports:worker` to keep the worker running. Scheduled CSV exports appear in the report owner's export history.
 

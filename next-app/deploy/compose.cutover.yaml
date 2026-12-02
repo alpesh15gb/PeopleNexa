@@ -51,6 +51,19 @@ services:
     mem_limit: 1g
     restart: unless-stopped
 
+  report-worker:
+    image: peoplenexa-cutover-migrate:${CUTOVER_RELEASE:?Set the release image tag}
+    pull_policy: never
+    command: ["./node_modules/.bin/tsx", "prisma/report-worker.ts", "--watch"]
+    environment:
+      DATABASE_URL: *database_url
+    depends_on:
+      db:
+        condition: service_healthy
+    init: true
+    mem_limit: 512m
+    restart: unless-stopped
+
 volumes:
   pgdata:
 

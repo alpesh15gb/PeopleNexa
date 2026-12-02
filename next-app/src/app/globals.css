@@ -161,7 +161,7 @@ body:has(.workspace-mobile-drawer[open], .workspace-search-dialog[open]) { overf
   white-space: nowrap;
 }
 .icon-button:hover, .topbar-sign-out:hover { background: #f4f8fa; color: var(--ink); }
-.topbar-sign-out { min-height: 34px; background: rgb(255 255 255 / 11%); border-color: rgb(255 255 255 / 31%); color: #fff; }
+.topbar-sign-out { min-height: 34px; background: rgb(255 255 255 / 11%); border-color: rgb(255 255 255 / 31%); color: #fff; text-decoration: none; }
 .topbar-sign-out:hover { background: rgb(255 255 255 / 22%); color: #fff; }
 .workspace-topbar :focus-visible { outline-color: #a9ebdb; }
 .workspace-search-dialog {

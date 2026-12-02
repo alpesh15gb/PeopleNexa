@@ -28,6 +28,13 @@ model OrganizationEntry {
   @@index([tenantId, kind, archivedAt])
 }
 
+enum InvitationDeliveryStatus {
+  SENDING
+  EMAIL_ACCEPTED
+  LOCAL_SAVED
+  FAILED
+}
+
 model EmployeeInvitation {
   id          String    @id @default(uuid()) @db.Uuid
   tenantId    String    @db.Uuid
@@ -41,6 +48,7 @@ model EmployeeInvitation {
   expiresAt   DateTime  @db.Timestamptz(3)
   acceptedAt  DateTime? @db.Timestamptz(3)
   revokedAt   DateTime? @db.Timestamptz(3)
+  deliveryStatus InvitationDeliveryStatus?
   employee    Employee  @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Cascade)
   role        Role      @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
   createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)

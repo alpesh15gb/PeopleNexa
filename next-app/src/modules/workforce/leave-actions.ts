@@ -1,11 +1,13 @@
 "use server";
 
 import type { LeaveState } from "@prisma/client";
+import { redirect } from "next/navigation";
 import type { WorkspaceContext } from "@/lib/access";
 import {
-  audit, bounded, canManage, canReview, canSubmit, check, dayField, dayMs, field, isoDate, numeric,
+  audit, bounded, canManage, canSubmit, check, dayField, dayMs, field, isUuid, isoDate, numeric,
   ownEmployee, plusDays, recordId, requiredPerson, runCommand, type FormResult, type Tx,
 } from "./common";
+import { canReviewEmployee, reviewQueueHref } from "./review-queue";
 
 const countable: LeaveState[] = ["PENDING", "APPROVED"];
 
@@ -98,12 +100,13 @@ export async function decideLeave(
   _state: FormResult, form: FormData,
 ) {
   return runCommand(slug, "leave", async (tx, context) => {
+    check(isUuid(id) && ["APPROVED", "REJECTED", "CANCELLED"].includes(target) && (!segmentId || isUuid(segmentId)),
+      "Choose a valid leave request and action.");
     const tenantId = context.tenant.id;
     const request = await tx.leaveRequest.findFirst({ where: { tenantId, id }, include: { segments: true } });
-    check(request, "Leave request unavailable.");
-    const employee = await requiredPerson(tx, context, request.employeeId);
+    check(request, target === "CANCELLED" ? "This request cannot be cancelled." : "This leave request is unavailable or already decided.");
     const own = request.employeeId === context.membership.employeeId && canSubmit(context, "leave");
-    const review = canReview(context, "leave", employee);
+    const review = target === "CANCELLED" && own ? false : await canReviewEmployee(tx, context, "leave", request.employeeId);
     const comment = bounded(form, "decision", "a decision note", 1000, false);
     if (target === "CANCELLED") {
       check((own || review) && (request.state === "PENDING" || request.state === "APPROVED"), "This request cannot be cancelled.");
@@ -112,7 +115,7 @@ export async function decideLeave(
       await tx.leaveSegment.updateMany({ where: { tenantId, requestId: id, state: { in: countable } }, data: { state: target } });
       await tx.leaveRequest.updateMany({ where: { tenantId, id }, data: { state: target, decision: comment, reviewerId: context.user.id } });
     } else {
-      check(review && request.state === "PENDING", "This request is outside your review scope or already decided.");
+      check(review && request.state === "PENDING", "This leave request is unavailable or already decided.");
       const affected = request.segments.filter((segment) => segment.state === "PENDING" && (!segmentId || segment.id === segmentId));
       check(affected.length, "Those leave dates are already decided.");
       await tx.leaveSegment.updateMany({ where: { tenantId, id: { in: affected.map((segment) => segment.id) }, state: "PENDING" }, data: { state: target } });
@@ -126,6 +129,15 @@ export async function decideLeave(
     await audit(tx, context, "LeaveRequest", id, verb, segmentId ? `Leave day ${verb}` : `Leave request ${verb}`);
     return segmentId ? `Leave day ${verb}.` : `Leave request ${verb}.`;
   });
+}
+
+export async function decideQueuedLeave(
+  slug: string, id: string, target: "APPROVED" | "REJECTED", page: number, state: FormResult, form: FormData,
+) {
+  if (target !== "APPROVED" && target !== "REJECTED") return { error: "Choose a review decision." };
+  const result = await decideLeave(slug, id, target, null, state, form);
+  if (result.error) return result;
+  redirect(reviewQueueHref(`/w/${slug}/leave`, page, undefined, target === "APPROVED" ? "approved" : "rejected"));
 }
 
 export async function createLeaveType(slug: string, _state: FormResult, form: FormData) {

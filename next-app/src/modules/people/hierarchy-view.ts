@@ -5,12 +5,13 @@ import { can, employeeWhere, hasTenantGrant } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isRecordId } from "./employee";
-import { buildHierarchy, type HierarchyEmployee } from "./hierarchy-tree";
+import { buildHierarchy, chartPreview, type HierarchyEmployee } from "./hierarchy-tree";
 import { canEditReporting } from "./reporting";
 
-type Login = { status: "active" | "pending" | "none" | "suspended"; role?: string; url?: string };
+type Login = { status: "active" | "pending" | "none" | "suspended" | "password-change" | "needs-email"; role?: string; url?: string };
 export type HierarchyNode = HierarchyEmployee & {
   version: number;
+  reportingGroup: string | null;
   reportCount: number;
   broken: boolean;
   login: Login | null;
@@ -19,7 +20,7 @@ export type HierarchyNode = HierarchyEmployee & {
 const PEOPLE_PER_PAGE = 12;
 
 export async function getHierarchyPage(slug: string, query: {
-  person?: string; q?: string; location?: string; department?: string; page?: string; inactive?: string;
+  person?: string; q?: string; location?: string; department?: string; page?: string; inactive?: string; levels?: string;
 }) {
   const context = await requireWorkspace(slug);
   if (!can(context, "employee", "read")) notFound();
@@ -32,18 +33,23 @@ export async function getHierarchyPage(slug: string, query: {
   const canManageRoles = hasTenantGrant(context, "role", "manage");
   const canSeeLogins = canInvite || canManageRoles;
   const showInactive = query.inactive === "1";
+  const levels = query.levels === "2" ? 2 : query.levels === "4" ? 4 : 3;
   const [employees, memberships, invitations] = await Promise.all([
     db.employee.findMany({
       where: scope,
       select: {
         id: true, managerId: true, firstName: true, lastName: true, employeeNumber: true,
-        location: true, department: true, jobTitle: true, status: true, version: true,
+        location: true, department: true, jobTitle: true, status: true, version: true, reportingGroup: true,
+        workEmail: canSeeLogins,
       },
       orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { employeeNumber: "asc" }],
     }),
     canSeeLogins ? db.membership.findMany({
       where: { tenantId, employee: { is: scope } },
-      select: { id: true, employeeId: true, role: { select: { name: true } } },
+      select: {
+        id: true, employeeId: true, role: { select: { name: true } },
+        user: { select: { mustChangePassword: true, legacyLoginDisabled: true } },
+      },
     }) : [],
     canInvite ? db.employeeInvitation.findMany({
       where: { tenantId, employee: scope, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
@@ -71,26 +77,30 @@ export async function getHierarchyPage(slug: string, query: {
       id = brokenIds.has(id) ? null : manager.managerId;
     }
   }
-  const loginFor = (employee: HierarchyEmployee): Login | null => {
+  const loginFor = (employee: HierarchyEmployee, workEmail: string | null | undefined): Login | null => {
     if (!canSeeLogins) return null;
     const member = memberByPerson.get(employee.id);
     if (member) return {
-      status: employee.status === "INACTIVE" ? "suspended" : "active",
+      status: employee.status === "INACTIVE" || member.user.legacyLoginDisabled ? "suspended"
+        : member.user.mustChangePassword ? "password-change" : "active",
       role: canManageRoles ? member.role.name : undefined,
       url: canManageRoles ? `${base}/admin/roles#member-${member.id}` : undefined,
     };
     const invite = pendingByPerson.get(employee.id);
-    const url = canInvite && employee.status !== "INACTIVE"
-      ? `${base}/admin/invitations?employee=${employee.id}` : undefined;
+    if (employee.status === "INACTIVE") return { status: "suspended" };
+    if (!invite && (!workEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail))) return {
+      status: "needs-email", url: canEdit ? `${base}/people/${employee.id}/edit` : undefined,
+    };
+    const url = canInvite ? `${base}/admin/invitations?employee=${employee.id}` : undefined;
     return invite ? { status: "pending", role: invite.role.name, url } : { status: "none", url };
   };
   const nodes = new Map<string, HierarchyNode>();
-  for (const employee of scopedEmployees) {
+  for (const { workEmail, ...employee } of scopedEmployees) {
     if (!visibleIds.has(employee.id)) continue;
     const broken = brokenIds.has(employee.id);
     const managerId = !broken && employee.managerId && visibleIds.has(employee.managerId) ? employee.managerId : null;
     nodes.set(employee.id, {
-      ...employee, managerId, broken, login: loginFor(employee),
+      ...employee, managerId, broken, login: loginFor(employee, workEmail),
       reportCount: (fullGraph.reports.get(employee.id) ?? []).filter((id) => visibleIds.has(id)).length,
     });
   }
@@ -104,6 +114,7 @@ export async function getHierarchyPage(slug: string, query: {
   const requestedPerson = query.person && isRecordId(query.person) ? nodes.get(query.person) : undefined;
   const self = context.membership.employeeId && !companyScope ? nodes.get(context.membership.employeeId) : undefined;
   const person = requestedPerson ?? self ?? defaultRoot;
+  const chart = person ? chartPreview(person, nodes, fullGraph.reports, levels) : null;
   const parent = person?.managerId ? nodes.get(person.managerId) ?? null : null;
   const parents: HierarchyNode[] = [];
   for (let ancestor = parent; ancestor; ancestor = ancestor.managerId ? nodes.get(ancestor.managerId) ?? null : null) {
@@ -155,7 +166,7 @@ export async function getHierarchyPage(slug: string, query: {
   return {
     companyName: context.tenant.name, companyScope, canEdit, canAdd: hasTenantGrant(context, "employee", "write"),
     summary: { people: eligible.length, roots: rootNodes.length, located: locationChoices.length },
-    person, parent, parents, reports: reports.slice(0, 60), reportsTotal: reports.length, roots: rootNodes.slice(0, 18),
+    person, parent, parents, reports: reports.slice(0, 60), reportsTotal: reports.length, roots: rootNodes.slice(0, 18), chart, levels,
     results: results.slice((page - 1) * PEOPLE_PER_PAGE, page * PEOPLE_PER_PAGE).map((employee) => nodes.get(employee.id)!),
     total: results.length, page, pages, locations: locationChoices, departments: departmentChoices,
     q, location, department, showInactive, managerChoices,

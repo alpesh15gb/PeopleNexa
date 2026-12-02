@@ -1,0 +1,29 @@
+model FormalReviewState {
+  tenantId           String   @db.Uuid
+  reviewId           String   @db.Uuid
+  publishedAt        DateTime? @db.Timestamptz(3)
+  publishedBy        String?  @db.Uuid
+  acknowledgedAt     DateTime? @db.Timestamptz(3)
+  cancelledAt        DateTime? @db.Timestamptz(3)
+  cancellationReason String?
+  goalSnapshot       Json?
+  review             TalentReview @relation(fields: [tenantId, reviewId], references: [tenantId, id], onDelete: Cascade)
+  reassignments      FormalReviewReassignment[]
+
+  @@id([tenantId, reviewId])
+}
+
+model FormalReviewReassignment {
+  id                  String   @id @default(uuid()) @db.Uuid
+  tenantId            String   @db.Uuid
+  reviewId            String   @db.Uuid
+  actorId             String   @db.Uuid
+  previousManagerId   String?  @db.Uuid
+  newManagerId        String   @db.Uuid
+  reason              String
+  supersededDraft     Json?
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+  state               FormalReviewState @relation(fields: [tenantId, reviewId], references: [tenantId, reviewId], onDelete: Cascade)
+
+  @@index([tenantId, reviewId, createdAt])
+}

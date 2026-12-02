@@ -15,6 +15,7 @@ export default function ForgotPasswordPage() {
           <input name="email" type="email" autoComplete="email" maxLength={254} required />
         </label>
       </IdentityForm>
+      <p className="muted">If the email doesn’t arrive after a few minutes, check spam or contact your workspace administrator.</p>
     </IdentityCard>
   );
 }

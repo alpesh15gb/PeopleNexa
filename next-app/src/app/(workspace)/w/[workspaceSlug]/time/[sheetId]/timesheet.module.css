@@ -1,0 +1,56 @@
+.weeklyHours {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));
+  gap: .5rem;
+  margin: 0;
+  padding: 0 1rem 1rem;
+}
+
+.weeklyHours > div {
+  padding: .55rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.weeklyHours dt {
+  color: var(--muted);
+  font-size: .78rem;
+}
+
+.weeklyHours dd {
+  margin: .2rem 0 0;
+  font-weight: 650;
+}
+
+.weeklyHours .weekTotal {
+  background: #edf6fc;
+  border-color: #c8dfef;
+}
+
+.reviewNote {
+  margin-top: .75rem;
+  padding: .6rem .8rem;
+  border-radius: 8px;
+  background: #f5f8fb;
+}
+
+.reviewNote p {
+  margin-top: .2rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.returnDetails {
+  margin-top: .65rem;
+}
+
+.returnDetails > summary {
+  cursor: pointer;
+}
+
+.returnDetails > form {
+  display: grid;
+  gap: .65rem;
+  max-width: 32rem;
+  margin-top: .75rem;
+}

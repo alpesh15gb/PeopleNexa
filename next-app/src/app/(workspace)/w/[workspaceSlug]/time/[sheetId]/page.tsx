@@ -1,54 +1,105 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { canReview, canSubmit, displayDay, displayMinutes, getModule, isUuid, isoDate, personName, plusDays, readStaff } from "@/modules/workforce/common";
 import { WorkforceForm } from "@/modules/workforce/form";
-import { addTimeEntry, changeTimesheet, removeTimeEntry } from "@/modules/workforce/time-actions";
+import { addTimeEntry, changeTimesheet, editTimeEntry, removeTimeEntry, reviewTimesheet } from "@/modules/workforce/time-actions";
+import { TimeEntryForm } from "@/modules/workforce/time-entry-form";
+import { currentWorkDate, timeEntryRevision } from "@/modules/workforce/timesheet-entries";
+import { canReviewTimesheets, readTimesheetFilters, timesheetListHref, timesheetQuery } from "@/modules/workforce/timesheet-queue";
 import { Empty, Field, Panel, Status, WorkforceHeader } from "@/modules/workforce/view";
+import styles from "./timesheet.module.css";
 
-export default async function TimesheetPage({ params }: { params: Promise<{ workspaceSlug: string; sheetId: string }> }) {
-  const { workspaceSlug: slug, sheetId } = await params;
+const weekDay = new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+export default async function TimesheetPage({ params, searchParams }: {
+  params: Promise<{ workspaceSlug: string; sheetId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ workspaceSlug: slug, sheetId }, query] = await Promise.all([params, searchParams]);
   const context = await getModule(slug, "time");
   if (!isUuid(sheetId)) notFound();
   const tenantId = context.tenant.id;
   const staff = await readStaff(context, "time");
   const sheet = await db.timesheet.findFirst({
     where: { tenantId, id: sheetId, employeeId: { in: staff.map((person) => person.id) } },
-    include: { entries: { include: { project: { select: { name: true } } }, orderBy: { date: "asc" } } },
+    include: { entries: { include: { project: { select: { name: true, active: true } } }, orderBy: [{ date: "asc" }, { id: "asc" }] } },
   });
-  if (!sheet) notFound();
+  if (!sheet || (sheet.state === "DRAFT" && sheet.employeeId !== context.membership.employeeId)) notFound();
   const employee = staff.find((person) => person.id === sheet.employeeId);
-  const own = sheet.employeeId === context.membership.employeeId && canSubmit(context, "time");
-  const edit = own && (sheet.state === "DRAFT" || sheet.state === "RETURNED");
+  const own = sheet.employeeId === context.membership.employeeId;
+  const edit = own && canSubmit(context, "time") && (sheet.state === "DRAFT" || sheet.state === "RETURNED");
   const review = canReview(context, "time", employee) && sheet.state === "SUBMITTED";
-  const projects = edit ? await db.workProject.findMany({ where: { tenantId, active: true }, orderBy: { name: "asc" } }) : [];
+  const filters = { ...readTimesheetFilters(query), queue: own ? undefined : "review" as const };
+  const backLabel = own ? "My timesheets" : canReviewTimesheets(context) ? "Back to team review" : "Back to team timesheets";
+  const selectedEntry = typeof query.edit === "string" && isUuid(query.edit) ? query.edit.toLowerCase() : null;
+  const entryToEdit = edit && selectedEntry ? sheet.entries.find((entry) => entry.id === selectedEntry) : undefined;
+  const [projects, settings] = await Promise.all([
+    edit ? db.workProject.findMany({ where: { tenantId, active: true }, orderBy: { name: "asc" } }) : [],
+    edit ? db.organizationSettings.findUnique({ where: { tenantId }, select: { timeZone: true } }) : null,
+  ]);
+  const timeZone = settings?.timeZone ?? "UTC";
+  const today = currentWorkDate(timeZone);
   const end = plusDays(sheet.weekStart, 6);
-  const maxDate = new Date() < end ? new Date() : end;
+  const lastAvailableDay = today < end ? today : end;
+  const maxDate = entryToEdit && entryToEdit.date > lastAvailableDay ? entryToEdit.date : lastAvailableDay;
+  const sheetPath = `${timesheetListHref(slug)}/${sheetId}`;
+  const entryHref = (entryId?: string) => {
+    const params = timesheetQuery(filters);
+    if (entryId) params.set("edit", entryId);
+    return `${sheetPath}${params.size ? `?${params}` : ""}#time-entry-form`;
+  };
+  const days = Array.from({ length: 7 }, (_, index) => plusDays(sheet.weekStart, index));
+  const minutesByDay = new Map(days.map((date) => [isoDate(date), 0]));
+  let totalMinutes = 0;
+  for (const entry of sheet.entries) {
+    const date = isoDate(entry.date);
+    minutesByDay.set(date, (minutesByDay.get(date) ?? 0) + entry.minutes);
+    totalMinutes += entry.minutes;
+  }
+  const entryAction = entryToEdit
+    ? editTimeEntry.bind(null, slug, sheetId, entryToEdit.id, timeEntryRevision(entryToEdit))
+    : addTimeEntry.bind(null, slug, sheetId);
+  const availableProjects = entryToEdit?.projectId && entryToEdit.project && !entryToEdit.project.active
+    ? [{ id: entryToEdit.projectId, ...entryToEdit.project }, ...projects] : projects;
+  const guidance = own && (sheet.state === "SUBMITTED" ? "Your timesheet is waiting for review."
+    : sheet.state === "APPROVED" ? "These hours have been approved."
+      : edit && sheet.state === "RETURNED" ? "Update your entries and submit the timesheet again."
+        : edit && sheet.entries.length === 0 ? "Add working time below to get your timesheet ready for review."
+          : edit ? "Check your recorded time before submitting this week." : null);
   return <div className="page-stack">
-    <WorkforceHeader area="Time Tracking" title={`Timesheet · ${personName(employee)}`} description={`${displayDay(sheet.weekStart)} – ${displayDay(end)}`}
-      links={[{ label: "All timesheets", href: `/w/${slug}/time` }]} />
+    <WorkforceHeader area="Timesheets" title={own ? "My timesheet" : `Timesheet · ${personName(employee)}`} description={`${displayDay(sheet.weekStart)} – ${displayDay(end)}`}
+      links={[{ label: backLabel, href: timesheetListHref(slug, filters) }]} />
     <Panel title="Submission status">
-      <Status state={sheet.state} /> <strong>{displayMinutes(sheet.entries.reduce((sum, entry) => sum + entry.minutes, 0))}</strong>
-      {sheet.reviewNote && <p>Review note: {sheet.reviewNote}</p>}
-      {edit && sheet.entries.length > 0 && <WorkforceForm action={changeTimesheet.bind(null, slug, sheetId, "SUBMITTED")} submit="Submit for review" />}
-      {review && <>
-        <WorkforceForm action={changeTimesheet.bind(null, slug, sheetId, "APPROVED")} submit="Approve timesheet" />
-        <WorkforceForm action={changeTimesheet.bind(null, slug, sheetId, "RETURNED")} submit="Return for corrections">
-          <Field label="Review note"><input name="note" maxLength={1000} required /></Field>
-        </WorkforceForm>
-      </>}
+      <Status state={sheet.state} />
+      {guidance && <p className="muted">{guidance}</p>}
+      {sheet.reviewNote && <div className={styles.reviewNote}>
+        <strong>{sheet.state === "RETURNED" ? "Reason for return" : "Review note"}</strong>
+        <p>{sheet.reviewNote}</p>
+      </div>}
     </Panel>
-    {edit && <Panel title="Add working time">
-      <WorkforceForm action={addTimeEntry.bind(null, slug, sheetId)} submit="Save time entry">
-        <div className="form-grid">
-          <Field label="Date"><input name="date" type="date" min={isoDate(sheet.weekStart)} max={isoDate(maxDate)} required /></Field>
-          <Field label="Project"><select name="projectId" defaultValue=""><option value="">Common activity</option>{projects.map((project) =>
-            <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
-          <Field label="Activity"><input name="activity" maxLength={120} required /></Field>
-          <Field label="Minutes worked"><input name="minutes" type="number" min="1" max="1440" required /></Field>
-          <Field label="Comment"><textarea name="comment" rows={2} maxLength={1000} /></Field>
-        </div>
-      </WorkforceForm>
-    </Panel>}
+    <section className="card" aria-labelledby="weekly-hours-title">
+      <div className="section-heading"><h2 id="weekly-hours-title">Weekly hours</h2></div>
+      <dl className={styles.weeklyHours}>
+        {days.map((date) => <div key={isoDate(date)}>
+          <dt><time dateTime={isoDate(date)}>{weekDay.format(date)}</time></dt>
+          <dd>{displayMinutes(minutesByDay.get(isoDate(date)) ?? 0)}</dd>
+        </div>)}
+        <div className={styles.weekTotal}><dt>Week total</dt><dd>{displayMinutes(totalMinutes)}</dd></div>
+      </dl>
+    </section>
+    {edit && <section className="card form-section" id="time-entry-form" aria-labelledby="time-entry-title">
+      <h2 id="time-entry-title">{entryToEdit ? "Edit time entry" : "Add working time"}</h2>
+      {entryToEdit && <p><Link href={entryHref()}>Cancel editing</Link></p>}
+      <TimeEntryForm key={entryToEdit?.id ?? "new"} action={entryAction} editing={Boolean(entryToEdit)}
+        earliestDate={isoDate(sheet.weekStart)} latestDate={isoDate(maxDate)} projects={availableProjects}
+        initial={{
+          date: isoDate(entryToEdit?.date ?? lastAvailableDay), projectId: entryToEdit?.projectId ?? "",
+          activity: entryToEdit?.activity ?? "", comment: entryToEdit?.comment ?? "",
+          hours: entryToEdit ? String(Math.floor(entryToEdit.minutes / 60)) : "",
+          remainingMinutes: entryToEdit ? String(entryToEdit.minutes % 60) : "",
+        }} />
+    </section>}
     <section className="card" aria-labelledby="entries-title">
       <div className="section-heading"><h2 id="entries-title">Daily entries</h2></div>
       {sheet.entries.length ? <div className="table-wrap"><table className="data-table">
@@ -56,9 +107,24 @@ export default async function TimesheetPage({ params }: { params: Promise<{ work
         <tbody>{sheet.entries.map((entry) => <tr key={entry.id}>
           <td>{displayDay(entry.date)}</td><td><strong>{entry.activity}</strong><br /><small>{entry.project?.name ?? "Common activity"}</small>
           {entry.comment && <p>{entry.comment}</p>}</td><td>{displayMinutes(entry.minutes)}</td>
-          {edit && <td><WorkforceForm action={removeTimeEntry.bind(null, slug, sheetId, entry.id)} submit="Remove" compact /></td>}
+          {edit && <td>
+            <Link href={entryHref(entry.id)} aria-label={`Edit ${entry.activity} on ${displayDay(entry.date)}`}>Edit</Link>
+            <WorkforceForm action={removeTimeEntry.bind(null, slug, sheetId, entry.id)} submit="Remove" compact />
+          </td>}
         </tr>)}</tbody>
       </table></div> : <Empty>No working time recorded yet.</Empty>}
     </section>
+    {edit && sheet.entries.length > 0 && <Panel title={sheet.state === "RETURNED" ? "Resubmit for review" : "Submit this week"}>
+      <WorkforceForm action={changeTimesheet.bind(null, slug, sheetId, "SUBMITTED")} submit="Submit for review" />
+    </Panel>}
+    {review && <Panel title="Review this timesheet">
+      <WorkforceForm action={reviewTimesheet.bind(null, slug, sheetId, "APPROVED", filters)} submit="Approve timesheet" />
+      <details className={styles.returnDetails}>
+        <summary className="button button-secondary">Return for corrections</summary>
+        <WorkforceForm action={reviewTimesheet.bind(null, slug, sheetId, "RETURNED", filters)} submit="Send back" compact>
+          <Field label="Reason for returning"><textarea name="note" rows={2} maxLength={1000} required /></Field>
+        </WorkforceForm>
+      </details>
+    </Panel>}
   </div>;
 }

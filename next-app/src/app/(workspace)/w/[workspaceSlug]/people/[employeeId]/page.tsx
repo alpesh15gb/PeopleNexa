@@ -6,6 +6,8 @@ import { can, employeeWhere, hasTenantGrant } from "@/lib/access";
 import { requireWorkspace } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { moduleEmployeeWhere } from "@/lib/module-access";
+import { invitationDeliveryLabel, invitationStatus } from "@/modules/identity/invitation-copy";
+import { normalizeEmail } from "@/modules/identity/validation";
 import { employeeDate, employeeProfile, employmentTypeNames, isRecordId, statusNames } from "@/modules/people/employee";
 import { directoryHref, employeeHref, profileTab, readDirectoryContext } from "../directory-context";
 
@@ -44,7 +46,9 @@ export default async function ProfilePage({
   });
   if (!person) notFound();
 
-  const [editable, manager, reports, contact, activity, goalsAccess] = await Promise.all([
+  const canInvite = hasTenantGrant(context, "invitations", "manage");
+  const canManageRoles = hasTenantGrant(context, "role", "manage");
+  const [editable, manager, reports, contact, activity, goalsAccess, access] = await Promise.all([
     db.employee.findFirst({
       where: { AND: [employeeWhere(context, "write"), { id: person.id }] },
       select: { id: true },
@@ -82,11 +86,23 @@ export default async function ProfilePage({
           select: { id: true },
         })
       : null,
+    tab === "overview" && (canInvite || canManageRoles)
+      ? db.employee.findFirst({
+          where: { AND: [scope, { id: person.id }] },
+          select: {
+            membership: { select: { id: true, role: { select: { name: true } } } },
+            invitation: { select: { email: true, acceptedAt: true, revokedAt: true, expiresAt: true, deliveryStatus: true, updatedAt: true } },
+          },
+        })
+      : null,
   ]);
 
   const name = `${person.firstName} ${person.lastName}`;
   const directoryPath = `/w/${context.tenant.slug}/people`;
   const recordPath = `${directoryPath}/${person.id}`;
+  const adminPath = `/w/${context.tenant.slug}/admin`;
+  const hasWorkEmail = Boolean(normalizeEmail(person.workEmail ?? ""));
+  const now = new Date();
   const managerLink = manager
     ? <Link href={employeeHref(`${directoryPath}/${manager.id}`, directory)}>{manager.firstName} {manager.lastName}</Link>
     : person.managerId ? "Restricted" : "Unassigned";
@@ -148,6 +164,26 @@ export default async function ProfilePage({
               <Detail label="Work email">{person.workEmail ? <a href={`mailto:${person.workEmail}`}>{person.workEmail}</a> : "Not recorded"}</Detail>
             </dl>
           </section>
+          {access && (
+            <section className="card form-section page-stack" aria-labelledby="workspace-access">
+              <div className="section-heading">
+                <h2 id="workspace-access">Workspace access</h2>
+                {person.status !== "INACTIVE" && access.membership && canManageRoles && (
+                  <Link className="button button-secondary" href={`${adminPath}/roles#member-${access.membership.id}`}>Manage role</Link>
+                )}
+                {person.status !== "INACTIVE" && !access.membership && hasWorkEmail && canInvite && (
+                  <Link className="button button-secondary" href={`${adminPath}/invitations?employee=${person.id}#invite-employee`}>
+                    {access.invitation ? "Manage invitation" : "Invite employee"}
+                  </Link>
+                )}
+              </div>
+              {person.status === "INACTIVE" ? <p>Reactivate this employee before granting workspace access.</p>
+                : access.membership ? <p>Has workspace access as <strong>{access.membership.role.name}</strong>.</p>
+                : !hasWorkEmail ? <p>Add a valid work email before inviting this employee. {editable && <Link href={employeeHref(`${recordPath}/edit`, directory, tab)}>Edit employee</Link>}</p>
+                : access.invitation ? <p>{invitationStatus(access.invitation, person.workEmail, now)} · {invitationDeliveryLabel(access.invitation, now)}</p>
+                : <p>Send an invitation to the employee’s work email to set up workspace access.</p>}
+            </section>
+          )}
           {activity.length > 0 && (
             <section className="card form-section" aria-labelledby="record-activity">
               <h2 id="record-activity">Recent activity</h2>

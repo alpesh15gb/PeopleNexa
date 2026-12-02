@@ -1,17 +1,16 @@
 import "server-only";
 import { can, hasTenantGrant, type WorkspaceContext } from "@/lib/access";
 import { db } from "@/lib/db";
-import { moduleEmployeeWhere } from "@/lib/module-access";
+import { formalReviewInbox } from "@/modules/talent/formal-review-queue";
+import { goalReviewerIds } from "@/modules/talent/goal-queue";
+import { pulseInbox } from "@/modules/talent/pulse-access";
 import { canManage, readStaff } from "@/modules/workforce/common";
 import { hasSupervisorGrant } from "@/modules/workforce/request-routing";
 import { requestQueueScope } from "@/modules/workforce/request-queue";
+import { pendingAttendanceReview, pendingLeaveReview, reviewQueueHref, workforceReviewStaff } from "@/modules/workforce/review-queue";
+import { timesheetReviewCount } from "@/modules/workforce/timesheet-queue";
 
-async function reviewScope(workspace: WorkspaceContext, resource: string) {
-  if (!can(workspace, resource, "approve")) return null;
-  if (hasTenantGrant(workspace, resource, "approve")) return {};
-  const visible = await db.employee.findMany({ where: moduleEmployeeWhere(workspace, resource, "approve"), select: { id: true } });
-  return { employeeId: { in: visible.map(({ id }) => id) } };
-}
+export type InboxEntry = { kind: "review" | "task"; label: string; href: string; count: number };
 
 async function requestInboxCount(workspace: WorkspaceContext) {
   const canOpenRequests = can(workspace, "requests", "read") || canManage(workspace, "requests");
@@ -20,33 +19,39 @@ async function requestInboxCount(workspace: WorkspaceContext) {
   return db.serviceRequest.count({ where: requestQueueScope(workspace, staff, true) });
 }
 
-export async function workspaceInbox(workspace: WorkspaceContext) {
+export async function workspaceInbox(workspace: WorkspaceContext): Promise<InboxEntry[]> {
   const tenantId = workspace.tenant.id;
   const employeeId = workspace.membership.employeeId;
-  const [leave, time, attendance, goals] = await Promise.all(
-    ["leave", "time", "attendance", "goals"].map((resource) => reviewScope(workspace, resource)),
-  );
-  const [leaveCount, requestCount, timeCount, attendanceCount, goalCount, onboardingCount, trainingCount, appCount] = await Promise.all([
-    leave ? db.leaveRequest.count({ where: { tenantId, ...leave, state: "PENDING" } }) : 0,
+  const [leaveStaff, attendanceStaff, goalStaff] = await Promise.all([
+    workforceReviewStaff(workspace, "leave"), workforceReviewStaff(workspace, "attendance"), goalReviewerIds(workspace),
+  ]);
+  const [leaveCount, requestCount, timeCount, attendanceCount, goalCount, onboardingCount, trainingCount, appCount, pulse, performance] = await Promise.all([
+    leaveStaff.length ? db.leaveRequest.count({ where: pendingLeaveReview(tenantId, leaveStaff) }) : 0,
     requestInboxCount(workspace),
-    time ? db.timesheet.count({ where: { tenantId, ...time, state: "SUBMITTED" } }) : 0,
-    attendance ? db.attendanceSheet.count({ where: { tenantId, ...attendance, state: "SUBMITTED" } }) : 0,
-    goals && can(workspace, "goals", "read") ? db.goal.count({
-      where: { tenantId, state: "PENDING", AND: [goals, ...(employeeId ? [{ employeeId: { not: employeeId } }] : [])] },
+    timesheetReviewCount(workspace),
+    attendanceStaff.length ? db.attendanceSheet.count({ where: pendingAttendanceReview(tenantId, attendanceStaff) }) : 0,
+    goalStaff?.length ? db.goal.count({
+      where: { tenantId, state: "PENDING", employeeId: { in: goalStaff } },
     }) : 0,
     employeeId && can(workspace, "onboarding", "read") ? db.onboardingTask.count({ where: { tenantId, assigneeId: employeeId, state: { not: "COMPLETE" } } }) : 0,
     employeeId && can(workspace, "training", "read") ? db.trainingAssignment.count({ where: { tenantId, employeeId, completedAt: null, session: { state: { not: "DRAFT" } } } }) : 0,
     hasTenantGrant(workspace, "apps", "manage") ? db.appRecord.count({ where: { tenantId, state: "PENDING" } }) : 0,
+    pulseInbox(workspace),
+    formalReviewInbox(workspace),
   ]);
   const base = `/w/${workspace.tenant.slug}`;
-  return [
-    { label: "Leave requests to review", href: `${base}/leave`, count: leaveCount },
-    { label: "Service requests needing your action", href: `${base}/requests?review=1`, count: requestCount },
-    { label: "Timesheets to review", href: `${base}/time`, count: timeCount },
-    { label: "Attendance sheets to review", href: `${base}/attendance`, count: attendanceCount },
-    { label: "Goals and objectives to review", href: `${base}/goals`, count: goalCount },
-    { label: "Your onboarding tasks", href: `${base}/onboarding`, count: onboardingCount },
-    { label: "Your training assignments", href: `${base}/learning`, count: trainingCount },
-    { label: "App submissions to review", href: `${base}/apps`, count: appCount },
-  ].filter(({ count }) => count > 0);
+  const entries: InboxEntry[] = [
+    { kind: "review", label: "Leave requests to review", href: reviewQueueHref(`${base}/leave`), count: leaveCount },
+    { kind: "review", label: "Service requests needing your action", href: `${base}/requests?review=1`, count: requestCount },
+    { kind: "review", label: "Timesheets to review", href: `${base}/time?queue=review`, count: timeCount },
+    { kind: "review", label: "Attendance sheets to review", href: reviewQueueHref(`${base}/attendance`), count: attendanceCount },
+    { kind: "review", label: "Goals and objectives to review", href: `${base}/goals?queue=review`, count: goalCount },
+    { kind: "task", label: "Your onboarding tasks", href: `${base}/onboarding`, count: onboardingCount },
+    { kind: "task", label: "Your training assignments", href: `${base}/learning`, count: trainingCount },
+    { kind: "review", label: "App submissions to review", href: `${base}/apps`, count: appCount },
+    { kind: "task", label: "Scheduled Pulse check-in", href: `${base}/pulse`, count: pulse.checkIn },
+    { kind: "task", label: "Your Pulse follow-ups", href: `${base}/pulse?view=follow-ups`, count: pulse.followUps },
+    ...performance,
+  ];
+  return entries.filter(({ count }) => count > 0);
 }

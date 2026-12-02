@@ -1,9 +1,8 @@
-import { ReviewWorkspace } from "@/modules/talent/review-page";
-import type { TalentSearch } from "@/modules/talent/ui";
+import { FormalReviewWorkspace, type FormalReviewSearch } from "@/modules/talent/formal-review-page";
 
 export const metadata = { title: "Performance reviews" };
 
-export default async function Performance({ params, searchParams }: { params: Promise<{ workspaceSlug: string }>; searchParams: TalentSearch }) {
+export default async function Performance({ params, searchParams }: { params: Promise<{ workspaceSlug: string }>; searchParams: FormalReviewSearch }) {
   const { workspaceSlug } = await params;
-  return <ReviewWorkspace slug={workspaceSlug} kind="PERFORMANCE" searchParams={searchParams} />;
+  return <FormalReviewWorkspace slug={workspaceSlug} searchParams={searchParams} />;
 }

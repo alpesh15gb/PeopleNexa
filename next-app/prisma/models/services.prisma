@@ -1,10 +1,21 @@
+enum ReportTemplate {
+  EMPLOYEE_ROSTER
+  GOALS_OKRS
+  FORMAL_REVIEWS
+  PULSE_COVERAGE
+}
+
 model ReportDefinition {
   id              String         @id @default(uuid()) @db.Uuid
   tenantId        String         @db.Uuid
   ownerId         String         @db.Uuid
   title           String
+  template       ReportTemplate @default(EMPLOYEE_ROSTER)
   department      String?
+  location        String?
   status          EmployeeStatus?
+  fromDate        DateTime?      @db.Date
+  toDate          DateTime?      @db.Date
   intervalHours   Int?
   nextRunAt       DateTime?      @db.Timestamptz(3)
   createdAt       DateTime       @default(now()) @db.Timestamptz(3)
@@ -26,14 +37,23 @@ model ExportJob {
   status       String           @default("QUEUED")
   claimedAt    DateTime?        @db.Timestamptz(3)
   completedAt  DateTime?        @db.Timestamptz(3)
+  failureReason String?
   csv          String?          @db.Text
   employeeIds  String[]         @db.Uuid
+  recordIds    String[]         @default([]) @db.Uuid
   createdAt    DateTime         @default(now()) @db.Timestamptz(3)
   definition   ReportDefinition @relation(fields: [tenantId, definitionId], references: [tenantId, id], onDelete: Cascade)
 
   @@unique([tenantId, definitionId, runKey])
   @@index([status, createdAt])
+  @@index([status, completedAt])
   @@index([tenantId, ownerId, createdAt])
+}
+
+model ReportWorkerHeartbeat {
+  id        String   @id
+  healthy   Boolean
+  checkedAt DateTime @db.Timestamptz(3)
 }
 
 model SurveyCampaign {

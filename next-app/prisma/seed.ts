@@ -7,7 +7,7 @@ import {
   type GrantScope,
   PrismaClient,
 } from "@prisma/client";
-import { workspaceGrants } from "./workspace-grants";
+import { managerEmployeeGrants, workspaceGrants } from "./workspace-grants";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required to seed the database.");
@@ -65,11 +65,7 @@ const roleDefinitions: {
     name: "Manager",
     description:
       "Views their own profile and the profiles of their direct reports.",
-    grants: [
-      ["employee", "read", "DIRECT_REPORTS"],
-      ["employee", "read", "SELF"],
-      ["employee", "private", "SELF"],
-    ],
+    grants: managerEmployeeGrants,
   },
   {
     key: "EMPLOYEE",

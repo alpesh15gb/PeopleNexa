@@ -8,12 +8,13 @@ import styles from "./login.module.css";
 
 const initialState: LoginState = {};
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const [state, action, pending] = useActionState(login, initialState);
   const [showPassword, setShowPassword] = useState(false);
 
   return (
     <form action={action} className={styles.form}>
+      {next && <input type="hidden" name="next" value={next} />}
       <div className={styles.field}>
         <label htmlFor="email">Work email</label>
         <input

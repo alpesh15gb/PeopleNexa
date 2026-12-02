@@ -2,6 +2,12 @@ import type { GrantScope } from "@prisma/client";
 
 type Grant = [resource: string, action: string, scope: GrantScope];
 
+export const managerEmployeeGrants = [
+  ["employee", "read", "DIRECT_REPORTS"],
+  ["employee", "read", "SELF"],
+  ["employee", "private", "SELF"],
+] satisfies Grant[];
+
 export const legacyLocationManagerRoleKey = "LEGACY_LOCATION_MANAGER";
 export const legacyLocationManagerGrants = [
   ["employee", "read", "LOCATION"],

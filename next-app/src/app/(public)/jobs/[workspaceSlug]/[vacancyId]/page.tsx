@@ -1,13 +1,15 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ModuleQuery } from "@/components/module-ui";
 import { db } from "@/lib/db";
 import { applyForVacancy } from "@/modules/talent/recruiting-actions";
 import { readLines, validId } from "@/modules/talent/server";
-import { Button, Input, Panel, TalentNotice, TalentPage, Textbox, type TalentSearch } from "@/modules/talent/ui";
+import { Button, Input, Panel, TalentNotice, TalentPage, Textbox } from "@/modules/talent/ui";
 
 export const metadata = { title: "Apply for a job" };
 export const dynamic = "force-dynamic";
 
-export default async function Posting({ params, searchParams }: { params: Promise<{ workspaceSlug: string; vacancyId: string }>; searchParams: TalentSearch }) {
+export default async function Posting({ params, searchParams }: { params: Promise<{ workspaceSlug: string; vacancyId: string }>; searchParams: ModuleQuery }) {
   const { workspaceSlug: slug, vacancyId } = await params;
   if (!validId(vacancyId)) notFound();
   const tenant = await db.tenant.findUnique({ where: { slug }, select: { id: true, name: true } });
@@ -16,7 +18,15 @@ export default async function Posting({ params, searchParams }: { params: Promis
     where: { id: vacancyId, tenantId: tenant.id, state: "PUBLISHED" },
     select: { title: true, description: true, department: true, location: true, positions: true, applicationQuestions: true, _count: { select: { applications: { where: { stage: "HIRED" } } } } },
   });
-  if (!job || job._count.applications >= job.positions) notFound();
+  if (!job || job._count.applications >= job.positions) return <main className="workspace-content">
+    <TalentPage title="Position unavailable" description="Explore current vacancies on the careers page."
+      links={[{ href: `/jobs/${slug}`, label: "All openings" }]}><></></TalentPage>
+  </main>;
+  if ((await searchParams).submitted === "1") return <main className="workspace-content">
+    <TalentPage title="Application received" description={`Thank you for applying for ${job.title}.`}>
+      <div className="header-actions"><Link className="button button-primary" href={`/jobs/${slug}`}>Back to open positions</Link></div>
+    </TalentPage>
+  </main>;
   return (
     <main className="workspace-content">
       <TalentPage title={job.title} description={`${tenant.name} · ${job.department} · ${job.location}`} links={[{ href: `/jobs/${slug}`, label: "All openings" }]}>

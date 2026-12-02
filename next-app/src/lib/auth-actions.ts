@@ -2,7 +2,9 @@
 
 import { redirect } from "next/navigation";
 
-import { createSession, endSession } from "@/lib/auth";
+import { createSession, endSession, workspaceDestination } from "@/lib/auth";
+import { passwordChangeHref } from "@/lib/sign-in-destination";
+import { clearPendingInvitation, pendingInvitationPath } from "@/modules/identity/invitation-continuation";
 import { authenticatePassword, clearPasswordAttempts, encodePassword, isLegacyPasswordHash, isPrismaError } from "@/modules/identity/security";
 
 export type LoginState = { error?: string; email?: string };
@@ -29,11 +31,13 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
   if ("error" in session) return { error: session.error, email };
 
   await clearPasswordAttempts(email);
-  if (session.requiresChange) redirect("/change-password");
-  redirect(`/w/${encodeURIComponent(session.slug)}/home`);
+  const next = formData.get("next");
+  if (session.requiresChange) redirect(passwordChangeHref(next));
+  redirect(await pendingInvitationPath(user.id) ?? await workspaceDestination(user.id, next));
 }
 
 export async function logout() {
   await endSession();
+  await clearPendingInvitation();
   redirect("/login");
 }

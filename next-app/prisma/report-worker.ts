@@ -2,11 +2,16 @@ import "dotenv/config";
 import { setTimeout as wait } from "node:timers/promises";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
-import { runReportTasks } from "../src/modules/services/report-engine";
+import { reportWorkerId, reportWorkerInterval, runReportTasks } from "../src/modules/services/report-engine";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required.");
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+
+function recordCheck(healthy: boolean) {
+  const status = { healthy, checkedAt: new Date() };
+  return db.reportWorkerHeartbeat.upsert({ where: { id: reportWorkerId }, create: { id: reportWorkerId, ...status }, update: status });
+}
 
 async function run() {
   const continuous = process.argv.includes("--watch");
@@ -19,8 +24,14 @@ async function run() {
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   do {
-    await runReportTasks(db);
-    if (continuous && !stopping) await wait(30_000, undefined, { signal: shutdown.signal }).catch((error) => {
+    try {
+      await runReportTasks(db);
+      if (continuous) await recordCheck(true);
+    } catch (error) {
+      if (continuous) await recordCheck(false).catch(() => {});
+      throw error;
+    }
+    if (continuous && !stopping) await wait(reportWorkerInterval, undefined, { signal: shutdown.signal }).catch((error) => {
       if (!stopping) throw error;
     });
   } while (continuous && !stopping);

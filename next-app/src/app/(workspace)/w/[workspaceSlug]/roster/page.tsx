@@ -41,7 +41,7 @@ export default async function RosterPage({ params, searchParams }: {
   const drafts = shifts.filter((shift) => shift.state === "DRAFT" && shift.startAt >= firstInstant);
 
   return <div className="page-stack">
-    <WorkforceHeader area="Workforce" title="Roster" description="Plan shifts and review published schedules." />
+    <WorkforceHeader area="Workforce" title="Shift schedule" description="Plan shifts and review published schedules." />
     <section className="card" aria-label="Schedule controls">
       <form className="filter-bar">
         <Field label="Date"><input type="date" name="at" defaultValue={isoDate(start)} required /></Field>

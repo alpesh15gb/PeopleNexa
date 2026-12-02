@@ -1,0 +1,37 @@
+enum PulseVisibility {
+  SHARED
+  SUPERVISORS
+}
+
+model PulseCadence {
+  tenantId     String   @id @db.Uuid
+  version      String   @default(uuid()) @db.Uuid
+  intervalDays Int?
+  startsOn     DateTime? @db.Date
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model PulseCheckIn {
+  id                  String          @id @default(uuid()) @db.Uuid
+  tenantId            String          @db.Uuid
+  employeeId          String          @db.Uuid
+  authorId            String          @db.Uuid
+  visibility          PulseVisibility
+  wins                String          @db.Text
+  supportNeeded       String          @db.Text
+  followUp            String?         @db.Text
+  followUpAssigneeId  String?         @db.Uuid
+  followUpDueDate     DateTime?       @db.Date
+  followUpCompletedAt DateTime?       @db.Timestamptz(3)
+  acknowledgedAt      DateTime?       @db.Timestamptz(3)
+  scheduleVersion     String?         @db.Uuid
+  periodStart         DateTime?       @db.Date
+  createdAt           DateTime        @default(now()) @db.Timestamptz(3)
+  employee            Employee        @relation("PulseCheckInSubject", fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Cascade)
+  author              User            @relation("PulseCheckInAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  followUpAssignee    Employee?       @relation("PulseFollowUpAssignee", fields: [tenantId, followUpAssigneeId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, employeeId, scheduleVersion, periodStart])
+  @@index([tenantId, employeeId, createdAt, id])
+  @@index([tenantId, followUpAssigneeId, followUpCompletedAt])
+}

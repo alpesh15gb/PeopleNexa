@@ -3,12 +3,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 type IdentityNotice = { to: string; subject: string; text: string };
 
 const isProduction = process.env.NODE_ENV === "production";
-const devSink = () => join(homedir(), ".people-nexa", "dev-mail");
+const devSink = () => resolve(process.env.PEOPLE_NEXA_DEV_MAIL_DIR || join(homedir(), ".people-nexa", "dev-mail"));
 
 function deliveryConfig() {
   const webhook = process.env.IDENTITY_MAIL_WEBHOOK_URL;
@@ -52,7 +52,7 @@ export async function deliverIdentityNotice(notice: IdentityNotice) {
       JSON.stringify(notice, null, 2),
       { flag: "wx", mode: 0o600 },
     );
-    return;
+    return "LOCAL_SAVED" as const;
   }
 
   const response = await fetch(config.endpoint, {
@@ -63,4 +63,5 @@ export async function deliverIdentityNotice(notice: IdentityNotice) {
     signal: AbortSignal.timeout(8_000),
   });
   if (!response.ok) throw new Error("Identity delivery rejected the notice.");
+  return "EMAIL_ACCEPTED" as const;
 }

@@ -2,15 +2,22 @@ import { db } from "@/lib/db";
 import { canManage, canReview, canSubmit, displayDay, getModule, personName, readStaff } from "@/modules/workforce/common";
 import { WorkforceForm } from "@/modules/workforce/form";
 import { decideLeave, submitLeave } from "@/modules/workforce/leave-actions";
+import { LeaveReviewQueue } from "@/modules/workforce/leave-review";
+import { reviewQueueHref, type ReviewSearch } from "@/modules/workforce/review-queue";
 import { Empty, Field, Panel, StaffSelect, Status, WorkforceHeader } from "@/modules/workforce/view";
 
 function days(minutes: number) {
   return `${minutes / 480} day${minutes === 480 ? "" : "s"}`;
 }
 
-export default async function LeavePage({ params }: { params: Promise<{ workspaceSlug: string }> }) {
+export default async function LeavePage({ params, searchParams }: {
+  params: Promise<{ workspaceSlug: string }>;
+  searchParams: Promise<ReviewSearch>;
+}) {
   const { workspaceSlug: slug } = await params;
   const context = await getModule(slug, "leave");
+  const query = await searchParams;
+  if (query.queue === "review") return <LeaveReviewQueue context={context} query={query} />;
   const tenantId = context.tenant.id;
   const self = context.membership.employeeId;
   const manage = canManage(context, "leave");
@@ -34,6 +41,7 @@ export default async function LeavePage({ params }: { params: Promise<{ workspac
   const base = `/w/${slug}/leave`;
   const otherStaff = staff.filter((person) => person.id !== self);
   const canApply = canSubmit(context, "leave");
+  const reviewsTeam = staff.some((person) => canReview(context, "leave", person));
   const typeField = <Field label="Leave type"><select name="typeId" required defaultValue=""><option value="" disabled>Choose a leave type</option>
     {types.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>;
   const dates = <><Field label="First day"><input type="date" name="startDate" required /></Field>
@@ -42,8 +50,10 @@ export default async function LeavePage({ params }: { params: Promise<{ workspac
     <Field label="Comment"><textarea name="comment" rows={2} maxLength={1000} /></Field></>;
   return (
     <div className="page-stack">
-      <WorkforceHeader area="Time off" title="Leave requests" description="Apply for time off, track your balance, and review leave within your scope."
-        links={[{ label: "Leave calendar", href: `${base}/calendar` }, { label: "Balance history", href: `${base}/history` },
+      <WorkforceHeader area="Time off" title="Leave requests"
+        description={reviewsTeam ? "Apply for time off, track your balance, and review team requests." : "Apply for time off and check your requests and balance."}
+        links={[...(reviewsTeam ? [{ label: "Needs my review", href: reviewQueueHref(base) }] : []),
+          { label: "Leave calendar", href: `${base}/calendar` }, { label: "Balance history", href: `${base}/history` },
           ...(manage ? [{ label: "Leave policies", href: `${base}/policies` }] : [])]} />
       {self && types.length > 0 && (
         <section className="card" aria-label="Leave balance">

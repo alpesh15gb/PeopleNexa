@@ -1,13 +1,49 @@
 import type { PrismaClient } from "@prisma/client";
-import { workspaceAccessWhere, workspaceMembershipSelect } from "@/lib/access";
-import { moduleEmployeeWhere } from "@/lib/module-access";
+import { workspaceAccessWhere, workspaceMembershipSelect, type WorkspaceContext } from "@/lib/access";
+import { reportCatalog } from "./report-catalog";
+import { canReadReport, readReportRows, ReportLimitError, reportRowLimit } from "./report-data";
 
 const JOB_TIMEOUT = 5 * 60 * 1000;
-const ROW_LIMIT = 5000;
+const EXPORT_LIFETIME = 7 * 86_400_000;
+export const reportWorkerId = "scheduled-exports";
+export const reportWorkerInterval = 30_000;
+
+export function reportWorkerStatus(heartbeat: { healthy: boolean; checkedAt: Date } | null, now = Date.now()) {
+  if (!heartbeat) return "Worker has not checked in";
+  if (!heartbeat.healthy) return "Worker reported a problem";
+  if (heartbeat.checkedAt.getTime() < now - 4 * reportWorkerInterval) return "Worker check is overdue";
+  return "READY";
+}
+
+export function isReportExportExpired(completedAt: Date | null, now = Date.now()) {
+  return !completedAt || completedAt.getTime() < now - EXPORT_LIFETIME;
+}
 
 function csvCell(value: string) {
   const safe = /^[\s]*[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return `"${safe.replaceAll('"', '""')}"`;
+}
+
+function csvLine(cells: string[]) {
+  return cells.map(csvCell).join(",");
+}
+
+async function reportOwner(db: PrismaClient, tenantId: string, userId: string): Promise<WorkspaceContext | null> {
+  const record = await db.membership.findUnique({
+    where: {
+      tenantId_userId: { tenantId, userId },
+      user: { legacyLoginDisabled: false, mustChangePassword: false },
+      ...workspaceAccessWhere,
+    },
+    select: {
+      ...workspaceMembershipSelect,
+      user: { select: { id: true, email: true, name: true } },
+      tenant: { select: { id: true, slug: true, name: true } },
+    },
+  });
+  if (!record) return null;
+  const { user, tenant, ...membership } = record;
+  return { user, tenant, membership };
 }
 
 async function claimExport(db: PrismaClient, id: string) {
@@ -15,7 +51,7 @@ async function claimExport(db: PrismaClient, id: string) {
   const timeout = new Date(claimedAt.getTime() - JOB_TIMEOUT);
   const claim = await db.exportJob.updateMany({
     where: { id, OR: [{ status: "QUEUED" }, { status: "RUNNING", claimedAt: { lt: timeout } }] },
-    data: { status: "RUNNING", claimedAt },
+    data: { status: "RUNNING", claimedAt, failureReason: null },
   });
   return claim.count ? claimedAt : null;
 }
@@ -26,32 +62,28 @@ export async function processReportExport(db: PrismaClient, id: string) {
   const guard = { id, status: "RUNNING", claimedAt };
   try {
     const job = await db.exportJob.findUniqueOrThrow({ where: { id }, include: { definition: true } });
-    const membership = await db.membership.findUnique({
-      where: { tenantId_userId: { tenantId: job.tenantId, userId: job.ownerId }, ...workspaceAccessWhere },
-      select: { ...workspaceMembershipSelect, user: { select: { id: true, email: true, name: true } }, tenant: true },
-    });
-    if (!membership || !membership.role.grants.some((grant) => grant.resource === "reports" && grant.action === "read")) {
-      await db.exportJob.updateMany({ where: guard, data: { status: "FAILED", completedAt: new Date() } });
+    const { definition } = job;
+    const workspace = await reportOwner(db, job.tenantId, job.ownerId);
+    if (definition.ownerId !== job.ownerId || !workspace || !canReadReport(workspace, definition.template)) {
+      await db.exportJob.updateMany({ where: guard, data: { status: "FAILED", failureReason: "ACCESS_CHANGED", completedAt: new Date() } });
       return;
     }
-    const scope = moduleEmployeeWhere({ user: membership.user, tenant: membership.tenant, membership }, "reports");
-    const records = await db.employee.findMany({
-      where: { AND: [scope, { department: job.definition.department ?? undefined, status: job.definition.status ?? undefined }] },
-      select: { id: true, employeeNumber: true, firstName: true, lastName: true, jobTitle: true, department: true, location: true, status: true, startDate: true },
-      orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
-      take: ROW_LIMIT + 1,
-    });
-    if (records.length > ROW_LIMIT) throw new Error("Export exceeds row limit. Refine the report filters.");
-    const rows = records.map(({ employeeNumber, firstName, lastName, jobTitle, department, location, status, startDate }) =>
-      [employeeNumber, `${firstName} ${lastName}`, jobTitle, department, location, status, startDate?.toISOString().slice(0, 10) ?? ""].map(csvCell).join(","));
-    const csv = ["Employee ID,Name,Job title,Department,Location,Status,Start date", ...rows].join("\r\n");
+    const rows = await readReportRows(db, workspace, definition, reportRowLimit + 1);
+    if (rows.length > reportRowLimit) throw new ReportLimitError();
+    const catalog = reportCatalog[definition.template];
+    const header = definition.template === "EMPLOYEE_ROSTER" ? catalog.columns.join(",") : csvLine(catalog.columns);
+    const csv = [header, ...rows.map(({ values }) => csvLine(values))].join("\r\n");
     await db.exportJob.updateMany({
       where: guard,
-      data: { status: "READY", csv, employeeIds: records.map(({ id }) => id), completedAt: new Date() },
+      data: {
+        status: "READY", csv, employeeIds: [...new Set(rows.map(({ employeeId }) => employeeId))],
+        recordIds: definition.template === "EMPLOYEE_ROSTER" ? [] : rows.map(({ id }) => id), completedAt: new Date(),
+      },
     });
   } catch (error) {
-    await db.exportJob.updateMany({ where: guard, data: { status: "FAILED", completedAt: new Date() } });
-    console.error("Report export failed", id, error instanceof Error ? error.name : "unknown");
+    const failureReason = error instanceof ReportLimitError ? "ROW_LIMIT" : "RUN_FAILED";
+    await db.exportJob.updateMany({ where: guard, data: { status: "FAILED", failureReason, completedAt: new Date() } });
+    if (failureReason === "RUN_FAILED") console.error("Report export failed", id, error instanceof Error ? error.name : "unknown");
   }
 }
 
@@ -64,7 +96,16 @@ export async function runReportTasks(db: PrismaClient) {
   });
   for (const report of due) {
     if (!report.nextRunAt || !report.intervalHours) continue;
-    const nextRunAt = new Date(now.getTime() + report.intervalHours * 3_600_000);
+    const workspace = await reportOwner(db, report.tenantId, report.ownerId);
+    if (!workspace || !canReadReport(workspace, report.template)) {
+      await db.reportDefinition.updateMany({
+        where: { id: report.id, nextRunAt: report.nextRunAt }, data: { intervalHours: null, nextRunAt: null },
+      });
+      continue;
+    }
+    const interval = report.intervalHours * 3_600_000;
+    const dueAt = report.nextRunAt.getTime();
+    const nextRunAt = new Date(dueAt + (Math.floor((now.getTime() - dueAt) / interval) + 1) * interval);
     await db.$transaction(async (tx) => {
       const updated = await tx.reportDefinition.updateMany({ where: { id: report.id, nextRunAt: report.nextRunAt }, data: { nextRunAt } });
       if (updated.count && report.nextRunAt) {
@@ -81,4 +122,8 @@ export async function runReportTasks(db: PrismaClient) {
     take: 25,
   });
   for (const job of jobs) await processReportExport(db, job.id);
+  await db.exportJob.updateMany({
+    where: { status: "READY", completedAt: { lt: new Date(now.getTime() - EXPORT_LIFETIME) } },
+    data: { status: "EXPIRED", csv: null, employeeIds: [], recordIds: [] },
+  });
 }

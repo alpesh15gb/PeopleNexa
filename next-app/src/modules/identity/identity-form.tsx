@@ -21,8 +21,8 @@ export function IdentityForm({ action, children, submitLabel, compact, hideFormO
       <div><button type="submit" className={compact ? "button button-secondary" : "button button-primary"} disabled={pending}>
         {pending ? "Working…" : submitLabel}
       </button></div>
-      {state.error && <p className="form-error" role="alert">{state.error}</p>}
-      {state.message && <p className="form-success" role="status">{state.message}</p>}
+      {!pending && state.error && <p className="form-error" role="alert">{state.error}</p>}
+      {!pending && state.message && <p className="form-success" role="status">{state.message}</p>}
     </form>
   );
 }

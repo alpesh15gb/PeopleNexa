@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import type { GoalFilters } from "./goal-filters";
 import { checkInKeyResult, removeKeyResult, saveKeyResult } from "./okr-actions";
 import { Button, Input, utcTime } from "./ui";
 import styles from "./okr-view.module.css";
@@ -19,13 +20,21 @@ type KeyResult = {
     previousValue: Prisma.Decimal;
     currentValue: Prisma.Decimal;
     note: string;
+    actorId: string;
   }[];
 };
 
-export function GoalFilterFields({ employee, kind }: { employee?: string; kind?: string }) {
+export function GoalFilterFields({ employee, kind, view, review, status, period, timing, search, page }: GoalFilters) {
   return <>
     {employee && <input type="hidden" name="employee filter" value={employee} />}
     {kind && <input type="hidden" name="goal filter" value={kind} />}
+    {view && <input type="hidden" name="goal view" value={view} />}
+    {review && <input type="hidden" name="goal queue" value="review" />}
+    {status && <input type="hidden" name="goal status filter" value={status} />}
+    {period && <input type="hidden" name="goal period filter" value={period} />}
+    {timing && <input type="hidden" name="goal timing filter" value={timing} />}
+    {search && <input type="hidden" name="goal search filter" value={search} />}
+    {page && page > 1 && <input type="hidden" name="goal page" value={page} />}
   </>;
 }
 
@@ -59,14 +68,14 @@ function KeyResultFields({ result }: { result?: KeyResult }) {
   </div>;
 }
 
-export function KeyResults({ slug, goalId, results, editable, checkIn, employee, kind }: {
+export function KeyResults({ slug, goalId, results, editable, checkIn, filters, actorNames }: {
   slug: string;
   goalId: string;
   results: KeyResult[];
   editable: boolean;
   checkIn: boolean;
-  employee?: string;
-  kind?: string;
+  filters: GoalFilters;
+  actorNames: ReadonlyMap<string, string>;
 }) {
   const save = saveKeyResult.bind(null, slug, goalId);
   const remove = removeKeyResult.bind(null, slug, goalId);
@@ -87,14 +96,14 @@ export function KeyResults({ slug, goalId, results, editable, checkIn, employee,
       {editable && <details className={styles.disclosure}>
         <summary>Edit key result</summary>
         <form action={save} className={styles.action}>
-          <GoalFilterFields employee={employee} kind={kind} />
+          <GoalFilterFields {...filters} />
           <input type="hidden" name="id" value={result.id} />
           <input type="hidden" name="version" value={result.version} />
           <KeyResultFields result={result} />
           <div className="form-actions"><Button secondary>Save changes</Button></div>
         </form>
         <form action={remove} className="form-actions">
-          <GoalFilterFields employee={employee} kind={kind} />
+          <GoalFilterFields {...filters} />
           <input type="hidden" name="id" value={result.id} />
           <input type="hidden" name="version" value={result.version} />
           <Button secondary>Remove key result</Button>
@@ -103,28 +112,28 @@ export function KeyResults({ slug, goalId, results, editable, checkIn, employee,
       {checkIn && <details className={styles.disclosure}>
         <summary>Record a check-in</summary>
         <form action={record} className={styles.action}>
-          <GoalFilterFields employee={employee} kind={kind} />
+          <GoalFilterFields {...filters} />
           <input type="hidden" name="id" value={result.id} />
           <input type="hidden" name="version" value={result.version} />
           <div className="form-grid">
             <NumericResult name="current" label={`Current value (${result.unit})`} value={result.current.toString()} />
-            <Input name="note" label="Check-in note" maxLength={1000} required={false} />
+            <Input name="note" label="What changed, or what is blocking progress?" maxLength={1000} required={false} />
           </div>
           <div className="form-actions"><Button secondary>Save check-in</Button></div>
         </form>
       </details>}
       {result.checkIns.length > 0 && <details className={styles.disclosure}>
-        <summary>Check-in history</summary>
+        <summary>Recent check-ins</summary>
         <ul className="activity-list">{result.checkIns.map((entry) => <li key={entry.id}>
           <span>{entry.previousValue.toString()} to {entry.currentValue.toString()} {result.unit}{entry.note && ` · ${entry.note}`}</span>
-          <small>{utcTime.format(entry.createdAt)} UTC</small>
+          <small>{actorNames.get(entry.actorId) ?? "Former workspace member"} · {utcTime.format(entry.createdAt)} UTC</small>
         </li>)}</ul>
       </details>}
     </article>)}
     {editable && <details className={styles.disclosure}>
       <summary>Add key result</summary>
       <form action={save} className={styles.action}>
-        <GoalFilterFields employee={employee} kind={kind} />
+        <GoalFilterFields {...filters} />
         <KeyResultFields />
         <div className="form-actions"><Button secondary>Add key result</Button></div>
       </form>
